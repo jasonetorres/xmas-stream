@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="videorc-overlay-size" content="1920x1080">
+<title>Christmas stream</title>
+<style>
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("JetBrainsMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("JetBrainsMono-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  background: transparent;
+  color: #254f55;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+}
+.snow, .snow b {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle, rgba(255,255,255,.95) 1.4px, transparent 1.8px),
+    radial-gradient(circle, rgba(255,255,255,.7) 1px, transparent 1.5px);
+  background-size: 180px 260px, 120px 200px;
+  animation: fall 18s linear infinite;
+}
+.snow b {
+  animation-duration: 26s;
+  opacity: .7;
+}
+@keyframes fall {
+  from { background-position: 0 -260px, 40px -200px; }
+  to { background-position: 60px 260px, 0 200px; }
+}
+.goal {
+  position: absolute;
+  top: 36px;
+  left: 48px;
+  min-width: 640px;
+  padding: 18px 28px 20px;
+  border: 2px solid #c6dbcc;
+  border-radius: 28px;
+  background: rgba(255, 251, 237, .94);
+  box-shadow: 0 6px 0 rgba(37, 79, 85, .12), 0 16px 32px rgba(37, 79, 85, .16);
+}
+.goal p { margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -.03em; }
+.goal p b { color: #8a5a09; font-size: 40px; }
+.goal .track {
+  height: 16px;
+  margin-top: 12px;
+  border: 2px solid #c6dbcc;
+  border-radius: 999px;
+  background: #fff;
+  overflow: hidden;
+}
+.goal .track span { display: block; height: 100%; width: 0; background: #fbd475; }
+.ticker {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 72px;
+  overflow: hidden;
+  background: rgba(255, 251, 237, .94);
+  border-top: 4px solid #fbd475;
+  color: #254f55;
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 72px;
+  white-space: nowrap;
+}
+.ticker span {
+  display: inline-block;
+  padding-left: 100%;
+  animation: marquee 28s linear infinite;
+}
+@keyframes marquee { to { transform: translateX(-100%); } }
+.pops {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 120px;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.pop {
+  min-width: 520px;
+  max-width: 1100px;
+  padding: 22px 32px 26px;
+  border: 2px solid #c6dbcc;
+  border-radius: 32px;
+  background: rgba(255, 251, 237, .96);
+  box-shadow: 0 8px 0 rgba(189, 55, 59, .18), 0 22px 40px rgba(37, 79, 85, .2);
+  text-align: center;
+  animation: pop 8s ease-in-out forwards;
+}
+.pop strong { display: block; font-size: 42px; letter-spacing: -.04em; }
+.pop em { display: block; margin-top: 8px; font-style: normal; font-size: 26px; color: #3e6866; }
+@keyframes pop {
+  0% { transform: translateY(48px) scale(.72); opacity: 0; }
+  12% { transform: translateY(-14px) scale(1.06); opacity: 1; }
+  20% { transform: translateY(0) scale(1); opacity: 1; }
+  78% { transform: translateY(0) scale(1); opacity: 1; }
+  100% { transform: translateY(-36px) scale(.96); opacity: 0; }
+}
+</style>
+</head>
+<body>
+<div class="snow" aria-hidden="true"><b></b></div>
+<section class="goal">
+  <p><b id="raised">$0</b> of <span id="goal">$10,000</span> raised for freeCodeCamp</p>
+  <div class="track" id="meter" role="meter" aria-valuemin="0" aria-valuemax="10000" aria-valuenow="0"><span id="fill"></span></div>
+</section>
+<div class="pops" id="pops"></div>
+<div class="ticker"><span id="ticker">Raising $10,000 for freeCodeCamp</span></div>
+<script>
+(function () {
+  var seen = Object.create(null);
+  var primed = false;
+  var queue = [];
+  var showing = false;
+  var test = /(?:\?|&)test=1(?:&|$)/.test(location.search);
+  var fakes = [
+    { name: "Ada", amount: 25, message: "Happy holidays" },
+    { name: "Grace", amount: 50, message: "" },
+    { name: "Lin", amount: 10, message: "For the stream" }
+  ];
+  var fakeAt = 0;
+
+  function money(n) {
+    return "$" + Math.round(Number(n) || 0).toLocaleString("en-US");
+  }
+
+  function paint(data) {
+    var raised = Math.max(0, Math.round(Number(data && data.raised) || 0));
+    var goal = Math.max(1, Math.round(Number(data && data.goal) || 10000));
+    var pct = Math.min(100, Math.round(raised / goal * 100));
+    document.getElementById("raised").textContent = money(raised);
+    document.getElementById("goal").textContent = money(goal);
+    document.getElementById("fill").style.width = pct + "%";
+    var meter = document.getElementById("meter");
+    meter.setAttribute("aria-valuenow", String(raised));
+    meter.setAttribute("aria-valuemax", String(goal));
+    var line = (data && data.ticker) || ("Raising " + money(goal) + " for freeCodeCamp");
+    var ticker = document.getElementById("ticker");
+    if (ticker.textContent !== line) ticker.textContent = line;
+  }
+
+  function enqueue(item) {
+    queue.push(item);
+    pump();
+  }
+
+  function pump() {
+    if (showing || !queue.length) return;
+    showing = true;
+    var item = queue.shift();
+    var card = document.createElement("div");
+    card.className = "pop";
+    var title = document.createElement("strong");
+    title.textContent = (item.name || "Someone") + " donated " + money(item.amount);
+    card.appendChild(title);
+    if (item.message) {
+      var note = document.createElement("em");
+      note.textContent = item.message;
+      card.appendChild(note);
+    }
+    document.getElementById("pops").appendChild(card);
+    setTimeout(function () {
+      card.remove();
+      showing = false;
+      pump();
+    }, 8000);
+  }
+
+  function take(list) {
+    var rows = Array.isArray(list) ? list : [];
+    if (!primed) {
+      rows.forEach(function (row) { if (row && row.id) seen[String(row.id)] = true; });
+      primed = true;
+      return;
+    }
+    if (test) return;
+    rows.forEach(function (row) {
+      if (!row || !row.id) return;
+      var id = String(row.id);
+      if (seen[id]) return;
+      seen[id] = true;
+      enqueue(row);
+    });
+  }
+
+  function pull() {
+    fetch("live.json?t=" + Date.now(), { cache: "no-store" }).then(function (res) {
+      if (!res.ok) throw new Error("live");
+      return res.json();
+    }).then(function (data) {
+      paint(data || {});
+      take((data && data.donations) || []);
+    }).catch(function () {
+      paint({ goal: 10000, raised: 0, ticker: "Raising $10,000 for freeCodeCamp" });
+    });
+  }
+
+  pull();
+  setInterval(pull, 2000);
+
+  if (test) {
+    setInterval(function () {
+      var row = fakes[fakeAt % fakes.length];
+      fakeAt += 1;
+      enqueue({ name: row.name, amount: row.amount, message: row.message });
+    }, 3000);
+  }
+})();
+</script>
+</body>
+</html>

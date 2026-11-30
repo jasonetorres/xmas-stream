@@ -415,6 +415,8 @@ test("sponsor portal flow", async (t) => {
   assert.match(desk.text, /Temporary storage/);
   assert.match(desk.text, /Tiltify donations: <b id="raised-amount">\$0<\/b> of <span id="raised-goal">\$10,000<\/span>/);
   assert.match(desk.text, /Sponsor cash is not included/);
+  assert.match(desk.text, /href="\/videorc-banner\.zip"/);
+  assert.doesNotMatch(home.text, /videorc-banner\.zip/);
   assert.match(desk.text, /id="game-night"[\s\S]*href="https:\/\/chrisstmass\.vercel\.app\/stream"/);
   assert.match(desk.text, /href="https:\/\/chrisstmass\.vercel\.app\/stream\/display"/);
   assert.match(desk.text, /href="https:\/\/chrisstmass\.vercel\.app\/games\/price"/);

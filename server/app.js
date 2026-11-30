@@ -322,6 +322,10 @@ async function routeShow(req, res, url, db, config) {
     await sendOverlayZip(res, config.publicDir);
     return true;
   }
+  if (url.pathname === "/videorc-banner.zip" && req.method === "GET") {
+    await sendVideorcZip(res);
+    return true;
+  }
   if (url.pathname === "/overlays" && req.method === "GET") {
     const sponsors = await listSponsors(db, config.sessionSecret);
     const items = await overlayItems(config.publicDir);
@@ -484,6 +488,23 @@ async function overlayItems(publicDir) {
   let names = [];
   try { names = (await fs.promises.readdir(dir)).filter((name) => /\.(png|gif)$/i.test(name)).sort(); } catch { names = []; }
   return names.map((file) => ({ file, title: file.replace(/-/g, " ") }));
+}
+
+async function sendVideorcZip(res) {
+  const dir = path.join(root, "..", "videorc-banner");
+  const names = (await fs.promises.readdir(dir)).filter((name) => !name.startsWith("."));
+  const files = [];
+  for (const name of names) {
+    const full = path.join(dir, name);
+    if (!(await fs.promises.stat(full)).isFile()) continue;
+    files.push({ name: `videorc-banner/${name}`, data: await fs.promises.readFile(full) });
+  }
+  const body = zipStore(files);
+  res.statusCode = 200;
+  res.setHeader("Content-Type", "application/zip");
+  res.setHeader("Content-Disposition", "attachment; filename=\"videorc-banner.zip\"");
+  res.setHeader("Cache-Control", "no-store");
+  res.end(body);
 }
 
 async function sendOverlayZip(res, publicDir) {
