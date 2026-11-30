@@ -70,4 +70,14 @@ Seeded sponsors: Laravel, Unkey ($3,000 cash), and Mux (Platinum), Coder ($1,000
 
 `/overlays` is the StreamYard pack. `/enter` is the giveaway, open to US residents only. `/rules` is the official rules. `/draw` is the admin drawing. `/live/goal`, `/live/alerts`, `/live/ticker`, and `/live/up-next` are screen-share boards. See `docs/overlays.md`. Set `TILTIFY_TOKEN` for the live Tiltify total. Without a token, or if Tiltify does not answer, every raised total is $0. Sponsor cash is never added in.
 
+## VideoRC banner
+
+`/admin` has a download for `videorc-banner.zip`. In VideoRC, use Assets → Banners → Import HTML and choose the unzipped `videorc-banner` folder. Videorc copies it to `~/Library/Application Support/Videorc/Banners/<uuid>.overlay`. From this repo, keep that copy current with:
+
+```
+node scripts/videorc-helper.mjs --dir "<that folder>"
+```
+
+The helper polls the live goal every 3 seconds and writes `live.json` in the overlay folder. Add `--sound <name>` to play a VideoRC soundboard sound on each new donation, when Remote control is on. `--fake` writes test donations instead of calling the site.
+
 `/` is the stream hub: Friday, December 18, 2026, 2:00–8:00 PM ET, the sponsor lineup, and one game per hour. The public hours are plain cards: The Price Is Merry, Holiday Family Feud, Wheel of Winter, Deal or No Sleigh, North Pole Password, and Christmas Millionaire. They do not link to Game Night. Jason’s controls live on `/admin` after `ADMIN_CODE`: `GAME_NIGHT_URL` (default `https://chrisstmass.vercel.app`) at `/stream`, `/stream/display`, each `/games/<id>` host page, and `/hostjt` for Millionaire. Call Santa is a small link to findsanta.vercel.app. `/sponsor` is the one-pager to send a company. No tier has a spot cap, so Platinum, Gold, Silver, and Community all stay open. Platinum still books a 1-hour block and Gold still books 30 minutes. `server/campaign.js` holds the $10,000 goal. The raised amount comes only from Tiltify. The donate button uses `tiltifyUrl` (https://tilt.fyi/9va4uz7GEn). Sponsor login is a small link to `/portal`. `/admin` is not linked from the public page.
