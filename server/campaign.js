@@ -5,7 +5,7 @@ import { showcaseHtml } from "./brands.js";
  * Sponsor cash is not part of that number. Donate buttons use `tiltifyUrl`.
  */
 export const campaign = {
-  cause: "charity",
+  cause: "freeCodeCamp",
   goal: 10000,
   tiltifyUrl: "https://tilt.fyi/9va4uz7GEn",
 };
@@ -13,8 +13,8 @@ export const campaign = {
 export const siteUrl = "https://jetdemo-xmas-stream-jetbrain.unkey.app";
 export const tiltifyCampaign = {
   user: "tasonjorres",
-  slug: "livestream-fundraiser-for-freecodecamporg",
-  page: "https://tiltify.com/@tasonjorres/livestream-fundraiser-for-freecodecamporg",
+  slug: "xmasstream",
+  page: "https://tiltify.com/@tasonjorres/xmasstream",
 };
 
 export const prizes = [
