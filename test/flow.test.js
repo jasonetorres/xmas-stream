@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import test from "node:test";
 import { createApp } from "../server/app.js";
-import { confirmKunal, confirmLuke, confirmRenderAtl, confirmResend, confirmUnkey, ensureAccessCodes, ensureWebsites } from "../server/domain.js";
+import { confirmKunal, confirmLuke, confirmRenderAtl, confirmResend, confirmUnkey, ensureAccessCodes, ensureWebsites, refreshTightenWordmark } from "../server/domain.js";
 import { formatRange } from "../server/time.js";
 
 function assertSponsorCards(html) {
@@ -36,6 +37,17 @@ test("admin code keeps symbols, quotes, and spaces, and health hides the values"
     server.close();
     await app.close();
   });
+  const wordmark = await app.db.get(
+    `SELECT logos.id, logos.bytes FROM logos JOIN sponsors ON sponsors.id = logos.sponsor_id WHERE sponsors.slug = ? AND logos.filename = ?`,
+    ["tighten", "tighten-wordmark.png"]
+  );
+  const wordmarkHash = createHash("sha256").update(wordmark.bytes).digest("hex");
+  assert.notEqual(wordmarkHash, "1178afae3e8409affc514fd790817c653521ce9982213f71e9823c51bf914fd2");
+  await app.db.run("UPDATE logos SET bytes = ? WHERE id = ?", [Buffer.from("custom-wordmark"), wordmark.id]);
+  await refreshTightenWordmark(app.db);
+  const customLogo = await app.db.get("SELECT bytes FROM logos WHERE id = ?", [wordmark.id]);
+  assert.equal(Buffer.from(customLogo.bytes).toString(), "custom-wordmark");
+  await app.db.run("UPDATE logos SET bytes = ? WHERE id = ?", [wordmark.bytes, wordmark.id]);
   const health = await fetch(`${base}/health`);
   const body = await health.json();
   assert.deepEqual(body, { ok: true, adminCodeSet: true, sponsorCodeSet: false, tiltifyTokenSet: false });
@@ -291,7 +303,8 @@ test("sponsor portal flow", async (t) => {
   assert.match(home.text, /src="\/logos\/laravel-wordmark\.png"/);
   assert.match(home.text, /src="\/logos\/unkey\.svg"/);
   assert.match(home.text, /src="\/logos\/coder\.png"/);
-  assert.match(home.text, /src="\/logos\/tighten-mark\.png"/);
+  assert.match(home.text, /src="\/logos\/tighten-wordmark\.svg"/);
+  assert.doesNotMatch(home.text, /src="\/logos\/tighten-mark\.png"/);
   assert.match(home.text, /src="\/logos\/coderabbit\.png"/);
   assert.match(home.text, /src="\/logos\/randstad\.png"/);
   assert.match(home.text, /href="https:\/\/laravel\.com"/);
