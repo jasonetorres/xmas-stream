@@ -50,8 +50,13 @@ export const BRANDS = {
   },
   tighten: {
     website: "https://tighten.com",
-    logos: ["public/logos/tighten-mark.png", "server/seed-logos/tighten-mark.png", "server/seed-logos/tighten-wordmark.png"],
-    hub: "/logos/tighten-mark.png",
+    logos: [
+      "public/logos/tighten-wordmark.svg",
+      "public/logos/tighten-mark.png",
+      "server/seed-logos/tighten-mark.png",
+      "server/seed-logos/tighten-wordmark.png",
+    ],
+    hub: "/logos/tighten-wordmark.svg",
     dbSeed: ["server/seed-logos/tighten-mark.png", "server/seed-logos/tighten-wordmark.png"],
   },
   coderabbit: {

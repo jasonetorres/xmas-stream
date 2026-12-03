@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -540,6 +541,25 @@ export async function confirmResend(db) {
   const current = String(row.prize_details || "").trim();
   if (current && !/^cash donation$/i.test(current)) return;
   await db.run("UPDATE sponsors SET prize_details = ? WHERE id = ?", ["$500 cash", row.id]);
+}
+
+const BROKEN_TIGHTEN_WORDMARK = "1178afae3e8409affc514fd790817c653521ce9982213f71e9823c51bf914fd2";
+
+/** The seeded wordmark was black type on a black canvas, so the name disappeared. Replace that exact file. */
+export async function refreshTightenWordmark(db) {
+  const file = path.join(path.dirname(fileURLToPath(import.meta.url)), "seed-logos", "tighten-wordmark.png");
+  const bytes = fs.readFileSync(file);
+  const rows = await db.all(
+    `SELECT logos.id, logos.bytes FROM logos
+     JOIN sponsors ON sponsors.id = logos.sponsor_id
+     WHERE sponsors.slug = ? AND logos.filename = ?`,
+    ["tighten", "tighten-wordmark.png"]
+  );
+  for (const row of rows) {
+    const stored = Buffer.isBuffer(row.bytes) ? row.bytes : Buffer.from(row.bytes);
+    if (crypto.createHash("sha256").update(stored).digest("hex") !== BROKEN_TIGHTEN_WORDMARK) continue;
+    await db.run("UPDATE logos SET bytes = ?, mime = ? WHERE id = ?", [bytes, "image/png", row.id]);
+  }
 }
 
 export async function confirmRenderAtl(db) {
