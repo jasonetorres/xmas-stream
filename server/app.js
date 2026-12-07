@@ -11,6 +11,7 @@ import {
   deleteSponsor,
   confirmKunal,
   confirmLuke,
+  confirmMux,
   confirmRenderAtl,
   confirmResend,
   confirmUnkey,
@@ -33,6 +34,7 @@ import {
   updateSponsor,
 } from "./domain.js";
 import { boundaryFrom, parseMultipart } from "./multipart.js";
+import { prizePlain } from "./brands.js";
 import { applyHome } from "./campaign.js";
 import { tiersHtml } from "./pitch.js";
 import { scheduleHtml, onAir } from "./schedule.js";
@@ -167,6 +169,7 @@ export async function createApp(env = {}) {
   await confirmRenderAtl(db);
   await refreshTightenWordmark(db);
   await confirmUnkey(db);
+  await confirmMux(db);
   await confirmResend(db);
   await ensureWebsites(db);
   await ensureAccessCodes(db, secrets.sessionSecret, secrets.adminCode);
@@ -292,7 +295,7 @@ async function routeAdmin(req, res, url, db, config) {
       raised: live.raised,
       giveaway: {
         total: counts.total,
-        lines: prizes.map((prize) => `${prize.prize}: ${counts.counts.get(prize.slug) || 0} in the pool`),
+        lines: prizes.map((prize) => `${prizePlain(prize.prize)}: ${counts.counts.get(prize.slug) || 0} in the pool`),
       },
     })
   );

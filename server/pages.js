@@ -1,4 +1,4 @@
-import { logoStatusText } from "./brands.js";
+import { logoStatusText, prizeParts } from "./brands.js";
 import { cashOnly, durationFor, pickerLabel, segmentSummary, spotLines, tierLabel } from "./domain.js";
 import { campaign, money } from "./campaign.js";
 import { hostLinksHtml } from "./schedule.js";
@@ -25,6 +25,12 @@ export function flashFrom(url) {
 
 function esc(value) {
   return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function prizeNote(details) {
+  const { title, detail } = prizeParts(details);
+  if (!title) return "No prize noted yet";
+  return detail ? `${esc(title)}<br>${esc(detail)}` : esc(title);
 }
 
 function shell({ title, body, wide, section = "sponsor" }) {
@@ -469,7 +475,7 @@ function adminCard(sponsor, base) {
     <p><b>${esc(block)}</b>${extra ? ` · ${esc(extra)}` : ""}${esc(by)}</p>
     ${early}
     ${hint}
-    <p class="quiet">${sponsor.contact_name ? `Guest: ${esc(sponsor.contact_name)} · ` : ""}${esc(sponsor.prize_details || "No prize noted yet")}</p>
+    <p class="quiet">${sponsor.contact_name ? `Guest: ${esc(sponsor.contact_name)} · ` : ""}${prizeNote(sponsor.prize_details)}</p>
     ${sponsor.talking_points ? `<p class="quiet">${esc(sponsor.talking_points)}</p>` : ""}
     <p class="quiet" data-logo-status="${esc(sponsor.slug)}">${esc(logoStatusText(sponsor))}</p>
     <p class="quiet">Website: ${sponsor.url ? `<a href="${esc(sponsor.url)}">${esc(sponsor.url)}</a>` : "blank"}</p>

@@ -141,6 +141,20 @@ function linkLabel(href) {
   }
 }
 
+export function prizeParts(details) {
+  const lines = String(details ?? "")
+    .split(/\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return { title: lines[0] || "", detail: lines.slice(1).join(" ") };
+}
+
+export function prizePlain(details) {
+  const { title, detail } = prizeParts(details);
+  if (!title) return "";
+  return detail ? `${title} · ${detail}` : title;
+}
+
 /** Logo, name, prize, then the website link. The logo sits in its own padded slot. */
 export function sponsorCard(sponsor) {
   const brand = brandFor(sponsor.slug);
@@ -149,7 +163,12 @@ export function sponsorCard(sponsor) {
     ? `<img src="${esc(brand.hub)}" alt="">`
     : `<span class="badge">${esc(sponsor.name)}</span>`;
   const slot = brand.plate === "ink" ? "logo-slot ink" : "logo-slot";
-  const prize = sponsor.prize_details ? esc(sponsor.prize_details) : "Prize to be announced";
+  const parts = prizeParts(sponsor.prize_details);
+  const prize = parts.title
+    ? parts.detail
+      ? `${esc(parts.title)}<br>${esc(parts.detail)}`
+      : esc(parts.title)
+    : "Prize to be announced";
   const link = href ? `<a class="card-link" href="${esc(href)}">${esc(linkLabel(href))}</a>` : "";
   return `<li class="sponsor-card"><div class="${slot}">${mark}</div><strong>${esc(sponsor.name)}</strong><small>${prize}</small>${link}</li>`;
 }

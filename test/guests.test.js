@@ -22,6 +22,7 @@ test("guest slots stay private until Jason approves them", async (t) => {
 
   const page = await fetch(`${base}/guests`);
   const html = await page.text();
+  assert.match(html, /Requests close Tuesday, Dec 15\. Approved guests get the join link by email before the stream\./);
   assert.match(html, /2:00–2:30 PM ET/);
   assert.match(html, /7:30–8:00 PM ET/);
   assert.equal(html.match(/class="slot"/g).length, 12);

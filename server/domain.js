@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ACCESS_CODE_PATTERN, codeHash, decryptCode, encryptCode, generateAccessCode } from "./auth.js";
 import { BRANDS } from "./brands.js";
+import { muxPrizeStored } from "./campaign.js";
 import { STREAM_END, STREAM_START, formatClock, formatRange, gridStarts } from "./time.js";
 
 const TIERS = ["platinum", "gold", "prize", "silver", "community"];
@@ -535,6 +536,17 @@ export async function confirmUnkey(db) {
   await db.run("UPDATE sponsors SET prize_details = ? WHERE id = ?", ["$3,000 cash", row.id]);
 }
 
+/** A Mux row still listing the old gear bundle picks up the Mac mini on startup. A saved prize is left alone. */
+export async function confirmMux(db) {
+  const row = await db.get("SELECT id, prize_details FROM sponsors WHERE slug = ?", ["mux"]);
+  if (!row) return;
+  const current = String(row.prize_details || "");
+  if (!/gear bundle|details TBA/i.test(current)) return;
+  const next = muxPrizeStored();
+  if (current === next) return;
+  await db.run("UPDATE sponsors SET prize_details = ? WHERE id = ?", [next, row.id]);
+}
+
 export async function confirmResend(db) {
   const row = await db.get("SELECT id, prize_details FROM sponsors WHERE slug = ?", ["resend"]);
   if (!row) return;
@@ -614,7 +626,7 @@ const SEED = [
     tier: "platinum",
     contact_name: "Dave Kiss",
     x_handle: "davekiss",
-    prize_details: "Streaming gear bundle (details TBA)",
+    prize_details: muxPrizeStored(),
   },
   { slug: "coder", name: "Coder", tier: "gold", prize_details: "$1,000 cash", logos: [] },
   {

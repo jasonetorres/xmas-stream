@@ -17,9 +17,18 @@ export const tiltifyCampaign = {
   page: "https://tiltify.com/@tasonjorres/xmasstream",
 };
 
+export const muxPrize = {
+  item: "Apple Mac mini (M6)",
+  detail: "12-core M6 · 32GB RAM · 512GB SSD",
+};
+
+export function muxPrizeStored() {
+  return `${muxPrize.item}\n${muxPrize.detail}`;
+}
+
 export const prizes = [
   { item: "MacBook Pro", from: "Laravel" },
-  { item: "Streaming gear bundle (details TBA)", from: "Mux" },
+  { item: muxPrize.item, from: "Mux", note: muxPrize.detail },
   { item: "Nintendo Switch 2", from: "Tighten" },
   { item: "All-access RenderATL ticket", from: "RenderATL" },
   { item: "Keychron keyboards", from: "WeMakeDevs", count: 5 },

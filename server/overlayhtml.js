@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { brandFor } from "./brands.js";
+import { brandFor, prizeParts } from "./brands.js";
 import { campaign, siteUrl } from "./campaign.js";
 import { SEGMENTS, presentersFor, segmentRange } from "./schedule.js";
 
@@ -94,10 +94,16 @@ export function lowerHtml({ time, name, presenters = [], logoUris = [] }) {
 export function slateHtml({ name, prize, link, logo, plate = "" }) {
   const raw = logo ? `<img alt="" src="${logo}" style="height:160px;width:auto;max-width:860px;object-fit:contain">` : "";
   const img = raw && plate === "ink" ? `<span style="display:inline-flex;background:#254f55;border-radius:24px;padding:16px 22px">${raw}</span>` : raw;
+  const parts = prizeParts(prize);
+  const headline = parts.title || "On the show";
+  const detail = parts.detail
+    ? `<div style="margin-top:8px;font-size:22px;color:#3e6866;line-height:1.3">${esc(parts.detail)}</div>`
+    : "";
   return stage(`<div style="height:720px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:40px 64px">
       <div style="height:180px;display:flex;align-items:center;justify-content:center">${img}</div>
       <div style="margin-top:8px;font-size:52px;font-weight:700;line-height:1.1">${esc(name)}</div>
-      <div style="margin-top:10px;font-size:28px;color:#3e6866;line-height:1.3">${esc(prize || "On the show")}</div>
+      <div style="margin-top:10px;font-size:28px;color:#3e6866;line-height:1.3">${esc(headline)}</div>
+      ${detail}
       <div style="margin-top:12px;font-size:24px;color:#8a5a09">${esc(link || "")}</div>
     </div>`, { opaque: true });
 }
