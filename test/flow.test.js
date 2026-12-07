@@ -105,7 +105,17 @@ test("admin code keeps symbols, quotes, and spaces, and health hides the values"
   await app.db.run("UPDATE sponsors SET prize_details = ? WHERE slug = ?", ["$3,000 cash + NuPhy Air75 V3", "unkey"]);
   await confirmUnkey(app.db);
   const unkeyPrize = await app.db.get("SELECT prize_details FROM sponsors WHERE slug = ?", ["unkey"]);
-  assert.equal(unkeyPrize.prize_details, "$3,000 cash");
+  assert.equal(unkeyPrize.prize_details, "$5,000 cash");
+  await app.db.run("UPDATE sponsors SET prize_details = ? WHERE slug = ?", ["$3,000 cash", "unkey"]);
+  await confirmUnkey(app.db);
+  const raisedUnkey = await app.db.get("SELECT prize_details FROM sponsors WHERE slug = ?", ["unkey"]);
+  assert.equal(raisedUnkey.prize_details, "$5,000 cash");
+  await app.db.run("UPDATE sponsors SET prize_details = ? WHERE slug = ?", ["A custom Unkey gift", "unkey"]);
+  await confirmUnkey(app.db);
+  const keptUnkey = await app.db.get("SELECT prize_details FROM sponsors WHERE slug = ?", ["unkey"]);
+  assert.equal(keptUnkey.prize_details, "A custom Unkey gift");
+  await app.db.run("UPDATE sponsors SET prize_details = ? WHERE slug = ?", ["$3,000 cash", "unkey"]);
+  await confirmUnkey(app.db);
   await app.db.run("UPDATE sponsors SET prize_details = ? WHERE slug = ?", ["Streaming gear bundle (details TBA)", "mux"]);
   await confirmMux(app.db);
   const muxPrize = await app.db.get("SELECT prize_details FROM sponsors WHERE slug = ?", ["mux"]);
@@ -337,7 +347,7 @@ test("sponsor portal flow", async (t) => {
   assert.doesNotMatch(home.text, /class="badge">Kunal</);
   assert.doesNotMatch(home.text, /kunalstwt|wemakedevs-wordmark-light|davekiss|_christinacodes|mux-wordmark-white|mux-wordmark-medium|resend-wordmark-white|temporal-wordmark-light/);
   assert.match(home.text, /src="\/logos\/mux-wordmark-black\.svg"/);
-  assert.match(home.text, /<strong>Unkey<\/strong><small>\$3,000 cash<\/small>/);
+  assert.match(home.text, /<strong>Unkey<\/strong><small>\$5,000 cash<\/small>/);
   assert.doesNotMatch(home.text, /NuPhy|mark-clear/);
   assert.match(home.text, /href="https:\/\/mux\.com"/);
   assert.match(home.text, /<h3>Silver<\/h3>[\s\S]*src="\/logos\/resend-wordmark-black\.svg"[\s\S]*Resend[\s\S]*\$500 cash/);
@@ -375,7 +385,8 @@ test("sponsor portal flow", async (t) => {
   assert.match(pitch.text, /Nov 20/);
   assert.match(pitch.text, /Nov 30/);
   assert.match(pitch.text, /Dec 22/);
-  assert.match(pitch.text, /id="tier-platinum"[\s\S]*Open · 1-hour block[\s\S]*Laravel[\s\S]*src="\/logos\/mux-wordmark-black\.svg"[\s\S]*<strong>Mux<\/strong><small>Apple Mac mini \(M6\)<br>12-core M6 · 32GB RAM · 512GB SSD<\/small>[\s\S]*href="https:\/\/mux\.com"[\s\S]*Unkey[\s\S]*\$3,000 cash/);
+  assert.match(pitch.text, /id="tier-platinum"[\s\S]*Open · 1-hour block[\s\S]*Laravel[\s\S]*src="\/logos\/mux-wordmark-black\.svg"[\s\S]*<strong>Mux<\/strong><small>Apple Mac mini \(M6\)<br>12-core M6 · 32GB RAM · 512GB SSD<\/small>[\s\S]*href="https:\/\/mux\.com"[\s\S]*Unkey[\s\S]*\$5,000 cash/);
+  assert.match(pitch.text, /<b>\$5,000 cash<\/b><span>Unkey<\/span>/);
   assert.match(pitch.text, /<b>Apple Mac mini \(M6\)<\/b><span>Mux · 12-core M6 · 32GB RAM · 512GB SSD<\/span>/);
   assert.doesNotMatch(pitch.text, /gear bundle/i);
   assert.match(pitch.text, /id="tier-gold"[\s\S]*Open · 30-minute block[\s\S]*Coder[\s\S]*src="\/logos\/levelup-dark\.png"[\s\S]*Level Up Financial Planning[\s\S]*Apple Watch Series 12[\s\S]*Tighten[\s\S]*src="\/logos\/wemakedevs-wordmark-dark\.svg"[\s\S]*WeMakeDevs[\s\S]*5 Keychron keyboards/);
@@ -457,7 +468,7 @@ test("sponsor portal flow", async (t) => {
   assert.match(desk.text, /href="https:\/\/chrisstmass\.vercel\.app\/hostjt"/);
   assert.doesNotMatch(desk.text, /\/react|\/vote/);
   assert.match(desk.text, /New MacBook Pro/);
-  assert.match(desk.text, /id="sponsor-unkey"[\s\S]*\$3,000 cash/);
+  assert.match(desk.text, /id="sponsor-unkey"[\s\S]*\$5,000 cash/);
   assert.doesNotMatch(desk.text, /NuPhy/);
   assert.match(desk.text, /Nintendo Switch 2/);
   assert.match(desk.text, /Work Louder keyboard/);
@@ -573,6 +584,7 @@ test("sponsor portal flow", async (t) => {
   assert.match(laravelBooked.text, /Gift Drop/);
 
   const unkey = await enterPortal("unkey");
+  assert.match((await unkey.fetch("/portal")).text, /\$5,000 cash/);
   const overlap = await unkey.fetch("/portal/booking", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },

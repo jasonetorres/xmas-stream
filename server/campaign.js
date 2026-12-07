@@ -32,7 +32,7 @@ export const prizes = [
   { item: "Nintendo Switch 2", from: "Tighten" },
   { item: "All-access RenderATL ticket", from: "RenderATL" },
   { item: "Keychron keyboards", from: "WeMakeDevs", count: 5 },
-  { item: "$3,000 cash", from: "Unkey" },
+  { item: "$5,000 cash", from: "Unkey" },
   { item: "$1,500 cash", from: "Temporal" },
   { item: "$1,000 cash", from: "Coder" },
   { item: "$500 cash", from: "Resend" },

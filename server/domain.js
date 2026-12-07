@@ -532,8 +532,10 @@ export async function confirmKunal(db) {
 export async function confirmUnkey(db) {
   const row = await db.get("SELECT id, prize_details FROM sponsors WHERE slug = ?", ["unkey"]);
   if (!row) return;
-  if (!/NuPhy/i.test(String(row.prize_details || ""))) return;
-  await db.run("UPDATE sponsors SET prize_details = ? WHERE id = ?", ["$3,000 cash", row.id]);
+  const current = String(row.prize_details || "").trim();
+  const stale = /NuPhy/i.test(current) || /^\$3,000 cash\b/.test(current);
+  if (!stale || current === "$5,000 cash") return;
+  await db.run("UPDATE sponsors SET prize_details = ? WHERE id = ?", ["$5,000 cash", row.id]);
 }
 
 /** A Mux row still listing the old gear bundle picks up the Mac mini on startup. A saved prize is left alone. */
@@ -619,7 +621,7 @@ export function segmentSummary(booking) {
 
 const SEED = [
   { slug: "laravel", name: "Laravel", tier: "platinum", prize_details: "New MacBook Pro", logos: [] },
-  { slug: "unkey", name: "Unkey", tier: "platinum", prize_details: "$3,000 cash", logos: [] },
+  { slug: "unkey", name: "Unkey", tier: "platinum", prize_details: "$5,000 cash", logos: [] },
   {
     slug: "mux",
     name: "Mux",
