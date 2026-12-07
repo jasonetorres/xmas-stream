@@ -30,9 +30,9 @@ Add `?mode=green` for a chroma-green background. Leave it off for a transparent 
 
 The campaign page is https://tiltify.com/@tasonjorres/xmasstream. The public donate link is https://tilt.fyi/9va4uz7GEn.
 
-Live totals need a Tiltify API token in `TILTIFY_TOKEN`. The server calls `https://v5api.tiltify.com/api/public/campaigns/by/slugs/tasonjorres/xmasstream` and, with the campaign id it gets back, the donations list. The token never goes to the browser. The homepage, sponsor page, admin desk, ticker, and `/live/goal` poll that total. If the token is missing, Tiltify does not answer, or nothing has been raised, the amount is $0 of $10,000. Sponsor cash is not included. Alerts stay empty when the donations list is missing.
+Live totals use Tiltify client credentials in `TILTIFY_CLIENT_ID` and `TILTIFY_CLIENT_SECRET`. The server posts to `https://v5api.tiltify.com/oauth/token` with `grant_type=client_credentials` and `scope=public`, caches the bearer token, and refreshes it before it expires or after a 401. `TILTIFY_TOKEN`, when set, is used instead of that exchange. Neither secret nor token is logged or sent to the browser.
 
-Create an application token in the Tiltify dashboard. The public API uses `Authorization: Bearer <token>`.
+The campaign read prefers `TILTIFY_CAMPAIGN_ID` at `https://v5api.tiltify.com/api/public/campaigns/{id}`, then the slug `tasonjorres/xmasstream`. Raised is `amount_raised.value`. The goal is Tiltify’s `goal.value`. Recent donations come from `/api/public/campaigns/{id}/donations` and feed `/live/alerts`. The ticker shows the same raised total. The homepage, sponsor page, admin desk, ticker, and `/live/goal` poll that response. The server keeps it for about 20 seconds so polling does not hammer Tiltify. If credentials are missing, Tiltify does not answer, or nothing has been raised, the amount is $0 of $10,000. Sponsor cash is not included. Alerts stay empty when the donations list is missing.
 
 ## Giveaway
 
