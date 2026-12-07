@@ -97,11 +97,50 @@ function schema(dialect) {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     )`,
+    `CREATE TABLE IF NOT EXISTS giveaways (
+      id ${pk},
+      slug TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      sponsor TEXT NOT NULL DEFAULT '',
+      prize TEXT NOT NULL DEFAULT '',
+      winners_count INTEGER NOT NULL DEFAULT 1,
+      status TEXT NOT NULL DEFAULT 'draft',
+      scripted INTEGER NOT NULL DEFAULT 0,
+      preset_name TEXT NOT NULL DEFAULT '',
+      preset_email TEXT NOT NULL DEFAULT '',
+      decoys TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS giveaway_entries (
+      id ${pk},
+      giveaway_id INTEGER NOT NULL REFERENCES giveaways(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL,
+      email_key TEXT NOT NULL,
+      ip_hash TEXT NOT NULL DEFAULT '',
+      flagged INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      UNIQUE (giveaway_id, email_key)
+    )`,
+    `CREATE TABLE IF NOT EXISTS giveaway_winners (
+      id ${pk},
+      giveaway_id INTEGER NOT NULL REFERENCES giveaways(id) ON DELETE CASCADE,
+      entry_id INTEGER,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL DEFAULT '',
+      email_key TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'winner',
+      drawn_at TEXT NOT NULL
+    )`,
     "CREATE INDEX IF NOT EXISTS bookings_range ON bookings (start_min, end_min)",
     "CREATE INDEX IF NOT EXISTS guest_slot ON guest_requests (start_min, status)",
     "CREATE INDEX IF NOT EXISTS draws_prize ON draws (prize_slug, status)",
     "CREATE INDEX IF NOT EXISTS logos_sponsor ON logos (sponsor_id)",
     "CREATE INDEX IF NOT EXISTS leads_sponsor ON leads (sponsor_id)",
+    "CREATE INDEX IF NOT EXISTS giveaway_entries_giveaway ON giveaway_entries (giveaway_id)",
+    "CREATE INDEX IF NOT EXISTS giveaway_entries_ip ON giveaway_entries (ip_hash)",
+    "CREATE INDEX IF NOT EXISTS giveaway_winners_email ON giveaway_winners (email_key, status)",
   ];
 }
 
