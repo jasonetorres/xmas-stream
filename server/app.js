@@ -42,6 +42,7 @@ import { scheduleHtml, onAir } from "./schedule.js";
 import { tickerText } from "./ticker.js";
 import { liveFundraiser } from "./tiltify.js";
 import {
+  clearDummyEntries,
   createGiveaway,
   deleteGiveaway,
   drawPicker,
@@ -54,6 +55,8 @@ import {
   listWinners,
   openGiveaways,
   removeEntry,
+  resetDraw,
+  seedDummyEntries,
   seedGiveaways,
   setGiveawayStatus,
   submitEntry,
@@ -590,7 +593,9 @@ async function drawPickerScreen(req, res, db, config, slug) {
   let error = "";
   if (req.method === "POST") {
     const fields = await readForm(req);
-    try {
+    if (fields.reset === "yes") {
+      await resetDraw(db, giveaway.id);
+    } else try {
       reveal = await drawPicker(db, slug, { redraw: fields.redraw === "yes" });
     } catch (err) {
       if (!(err instanceof AppError)) throw err;
@@ -629,6 +634,9 @@ async function routePickerAdmin(req, res, url, db, config, session) {
         if (fields.confirm !== "yes") throw new AppError("Confirm the delete.");
         await deleteGiveaway(db, Number(fields.id));
       } else if (url.pathname === "/admin/giveaways/remove-entry") await removeEntry(db, Number(fields.id));
+      else if (url.pathname === "/admin/giveaways/seed-dummies") await seedDummyEntries(db, Number(fields.id), fields.count);
+      else if (url.pathname === "/admin/giveaways/clear-dummies") await clearDummyEntries(db, Number(fields.id));
+      else if (url.pathname === "/admin/giveaways/reset") await resetDraw(db, Number(fields.id));
       else throw new AppError("That page isn’t here.", 404);
     } catch (err) {
       if (err instanceof AppError) return redirect(res, "/admin/giveaways?error=" + encodeURIComponent(err.message));

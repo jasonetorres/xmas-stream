@@ -220,3 +220,86 @@ test("giveaway name picker guardrails, draw, and scripted rounds", async (t) => 
   });
   assert.equal(Number((await app.db.get("SELECT COUNT(*) AS n FROM giveaway_entries WHERE email = ?", ["grace@example.com"])).n), 0);
 });
+
+test("dummy entries fill the roulette and do not count as wins", async (t) => {
+  const app = await createApp({
+    SESSION_SECRET: "test-secret-test-secret",
+    ADMIN_CODE: "admin-test-code",
+    SPONSOR_CODE: "sponsor-test-code",
+    SQLITE_PATH: ":memory:",
+  });
+  const server = http.createServer((req, res) => app.handle(req, res));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  t.after(async () => {
+    server.close();
+    await app.close();
+  });
+  const origin = { "content-type": "application/x-www-form-urlencoded", origin: base };
+  const login = await fetch(`${base}/admin/login`, {
+    method: "POST",
+    headers: origin,
+    body: "code=admin-test-code",
+    redirect: "manual",
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const post = (path, body) => fetch(`${base}${path}`, { method: "POST", headers: { ...origin, cookie }, body, redirect: "manual" });
+
+  const special = await app.db.get("SELECT id FROM giveaways WHERE slug = ?", ["special"]);
+  await post("/admin/giveaways/save", `id=${special.id}&title=Special+giveaway&scripted=yes&preset_name=Alex+Rivera&preset_email=alex@example.com&decoys=Quinn+Z.&winners_count=1`);
+  await post("/admin/giveaways/seed-dummies", `id=${special.id}&count=4`);
+  const dummies = await app.db.all("SELECT name, email, is_dummy FROM giveaway_entries WHERE giveaway_id = ?", [special.id]);
+  assert.equal(dummies.length, 4);
+  assert.ok(dummies.every((row) => row.email.endsWith("@example.test") && Number(row.is_dummy) === 1));
+  const drawn = await (await fetch(`${base}/draw/special`, { method: "POST", headers: { ...origin, cookie }, body: "" })).text();
+  assert.match(drawn, /Alex Rivera/);
+  assert.match(drawn, /Maya N\./);
+  assert.match(drawn, /Quinn Z\./);
+  const winner = await app.db.get("SELECT name FROM giveaway_winners WHERE giveaway_id = ? AND status = 'winner'", [special.id]);
+  assert.equal(winner.name, "Alex Rivera");
+  const csv = await (await fetch(`${base}/admin/giveaways/special.csv`, { headers: { cookie } })).text();
+  assert.doesNotMatch(csv, /example\.test/);
+  await post("/admin/giveaways/reset", `id=${special.id}`);
+  assert.equal(Number((await app.db.get("SELECT COUNT(*) AS n FROM giveaway_winners WHERE giveaway_id = ?", [special.id])).n), 0);
+  assert.equal(Number((await app.db.get("SELECT COUNT(*) AS n FROM giveaway_entries WHERE giveaway_id = ?", [special.id])).n), 4);
+
+  const made = await post("/admin/giveaways", "title=Rehearsal&winners_count=1");
+  assert.equal(made.status, 303);
+  const rehearsal = await app.db.get("SELECT id, slug FROM giveaways WHERE title = ?", ["Rehearsal"]);
+  await post("/admin/giveaways/seed-dummies", `id=${rehearsal.id}&count=3`);
+  const first = await (await fetch(`${base}/draw/${rehearsal.slug}`, { method: "POST", headers: { ...origin, cookie }, body: "" })).text();
+  assert.match(first, /Maya N\.|Jonah P\.|Priya G\./);
+  const redraw = await (await fetch(`${base}/draw/${rehearsal.slug}`, { method: "POST", headers: { ...origin, cookie }, body: "redraw=yes" })).text();
+  assert.match(redraw, /#spin/);
+  const active = await app.db.get("SELECT COUNT(*) AS n FROM giveaway_winners WHERE giveaway_id = ? AND status = 'winner'", [rehearsal.id]);
+  const forfeited = await app.db.get("SELECT COUNT(*) AS n FROM giveaway_winners WHERE giveaway_id = ? AND status = 'forfeited'", [rehearsal.id]);
+  assert.equal(Number(active.n), 1);
+  assert.equal(Number(forfeited.n), 1);
+  await post("/admin/giveaways/reset", `id=${rehearsal.id}`);
+  assert.equal(Number((await app.db.get("SELECT COUNT(*) AS n FROM giveaway_winners WHERE giveaway_id = ?", [rehearsal.id])).n), 0);
+  assert.equal(Number((await app.db.get("SELECT COUNT(*) AS n FROM giveaway_entries WHERE giveaway_id = ?", [rehearsal.id])).n), 3);
+  await post("/admin/giveaways/clear-dummies", `id=${rehearsal.id}`);
+  assert.equal(Number((await app.db.get("SELECT COUNT(*) AS n FROM giveaway_entries WHERE giveaway_id = ?", [rehearsal.id])).n), 0);
+
+  const mux = await app.db.get("SELECT id FROM giveaways WHERE slug = ?", ["mux-mac-mini"]);
+  await post("/admin/giveaways/open", `id=${mux.id}`);
+  const form = await (await fetch(`${base}/enter/mux-mac-mini`)).text();
+  const token = /name="form_token" value="([^"]+)"/.exec(form)[1];
+  await wait(MIN_FILL_MS + 200);
+  await fetch(`${base}/enter/mux-mac-mini`, {
+    method: "POST",
+    headers: { ...origin, "x-forwarded-for": "203.0.113.77" },
+    body: `giveaway=mux-mac-mini&name=Grace Hopper&email=grace@example.com&us=yes&adult=yes&form_token=${encodeURIComponent(token)}`,
+    redirect: "manual",
+  });
+  const planted = await app.db.get("SELECT id FROM giveaway_entries WHERE giveaway_id = ? AND is_dummy = 1 ORDER BY id LIMIT 1", [special.id]);
+  await app.db.run("UPDATE giveaway_entries SET email = ?, email_key = ? WHERE id = ?", ["grace@example.com", "grace@example.com", planted.id]);
+  await post("/admin/giveaways/seed-dummies", `id=${rehearsal.id}&count=1`);
+  const dummy = await app.db.get("SELECT id FROM giveaway_entries WHERE giveaway_id = ? AND is_dummy = 1", [rehearsal.id]);
+  await app.db.run("UPDATE giveaway_entries SET email_key = ? WHERE id = ?", ["grace@example.com", dummy.id]);
+  await fetch(`${base}/draw/${rehearsal.slug}`, { method: "POST", headers: { ...origin, cookie }, body: "" });
+  const real = await (await fetch(`${base}/draw/mux-mac-mini`, { method: "POST", headers: { ...origin, cookie }, body: "" })).text();
+  assert.match(real, /Grace H\./);
+  const muxWinner = await app.db.get("SELECT email_key FROM giveaway_winners WHERE giveaway_id = ? AND status = 'winner'", [mux.id]);
+  assert.equal(muxWinner.email_key, "grace@example.com");
+});

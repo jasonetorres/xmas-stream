@@ -125,7 +125,7 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl 
       ${error ? `<p class="banner">${esc(error)}</p>` : ""}
       ${show}
       ${qrBlock}
-      <form method="post" action="/draw/${esc(giveaway.slug)}"><button class="btn" type="submit">Draw</button> <button class="btn ghost" name="redraw" value="yes" type="submit">Redraw</button></form>
+      <form method="post" action="/draw/${esc(giveaway.slug)}"><button class="btn" type="submit">Draw</button> <button class="btn ghost" name="redraw" value="yes" type="submit">Redraw</button> <button class="btn ghost" name="reset" value="yes" type="submit">Reset draw</button></form>
     </div>
     <script>
       async function pull(){ try { const res=await fetch("/api/giveaways/${esc(giveaway.slug)}/count",{cache:"no-store"}); const data=await res.json(); const n=Number(data.count)||0; document.getElementById("count").textContent=n+" "+(n===1?"entry":"entries"); } catch(e){} }
@@ -139,7 +139,7 @@ export function renderGiveawayAdmin({ giveaways, entriesById, winnersById, flash
   const cards = giveaways.map((giveaway) => {
     const entries = entriesById.get(Number(giveaway.id)) || [];
     const winners = winnersById.get(Number(giveaway.id)) || [];
-    const rows = entries.map((entry) => `<tr><td>${esc(entry.name)}</td><td>${esc(entry.email)}</td><td>${esc(when(entry.created_at))}</td><td>${Number(entry.flagged) ? `<span class="flag">Flagged</span>` : ""}</td><td><form method="post" action="/admin/giveaways/remove-entry"><input type="hidden" name="id" value="${entry.id}"><button class="btn ghost" type="submit">Remove</button></form></td></tr>`).join("");
+    const rows = entries.map((entry) => `<tr><td>${esc(entry.name)}</td><td>${esc(entry.email)}</td><td>${esc(when(entry.created_at))}</td><td>${Number(entry.is_dummy) ? `<span class="flag">Dummy</span>` : ""}${Number(entry.flagged) ? `<span class="flag">Flagged</span>` : ""}</td><td><form method="post" action="/admin/giveaways/remove-entry"><input type="hidden" name="id" value="${entry.id}"><button class="btn ghost" type="submit">Remove</button></form></td></tr>`).join("");
     const won = winners.map((winner) => `<li>${esc(winner.name)}${winner.email ? ` · ${esc(winner.email)}` : ""} · ${esc(winner.status)} · ${esc(when(winner.drawn_at))}</li>`).join("");
     return `<article class="card" id="giveaway-${esc(giveaway.slug)}">
       <p class="note">${esc(giveaway.status)}${Number(giveaway.scripted) ? " · Scripted" : ""} · ${esc(giveaway.slug)}</p>
@@ -149,7 +149,14 @@ export function renderGiveawayAdmin({ giveaways, entriesById, winnersById, flash
         <form method="post" action="/admin/giveaways/close"><input type="hidden" name="id" value="${giveaway.id}"><button class="btn ghost" type="submit">Close entries</button></form>
         <a class="btn ghost" href="/draw/${esc(giveaway.slug)}">Open draw screen</a>
         <a class="btn ghost" href="/admin/giveaways/${esc(giveaway.slug)}.csv">CSV</a>
+        <form method="post" action="/admin/giveaways/reset"><input type="hidden" name="id" value="${giveaway.id}"><button class="btn ghost" type="submit">Reset draw</button></form>
       </div>
+      <form method="post" action="/admin/giveaways/seed-dummies" class="row">
+        <input type="hidden" name="id" value="${giveaway.id}">
+        <label>Dummy count<input name="count" type="number" min="1" max="200" value="50"></label>
+        <button class="btn" type="submit">Seed dummy entries</button>
+      </form>
+      <form method="post" action="/admin/giveaways/clear-dummies"><input type="hidden" name="id" value="${giveaway.id}"><button class="btn ghost" type="submit">Clear dummy entries</button></form>
       <form method="post" action="/admin/giveaways/save">
         <input type="hidden" name="id" value="${giveaway.id}">
         <label>Title<input name="title" required maxlength="120" value="${esc(giveaway.title)}"></label>
