@@ -41,6 +41,26 @@ import { tiersHtml } from "./pitch.js";
 import { scheduleHtml, onAir } from "./schedule.js";
 import { tickerText } from "./ticker.js";
 import { liveFundraiser } from "./tiltify.js";
+import {
+  createGiveaway,
+  deleteGiveaway,
+  drawPicker,
+  entrantRows,
+  entriesCsv,
+  entryCount,
+  giveawayBySlug,
+  listEntries,
+  listGiveaways,
+  listWinners,
+  openGiveaways,
+  removeEntry,
+  seedGiveaways,
+  setGiveawayStatus,
+  submitEntry,
+  updateGiveaway,
+} from "./picker.js";
+import { entryUrlFor, renderDrawScreen, renderGiveawayAdmin, renderPickerEnter } from "./pickerpages.js";
+import QRCode from "qrcode";
 import { zipStore } from "./zip.js";
 import {
   closedPrizeSlugs,
@@ -173,6 +193,7 @@ export async function createApp(env = {}) {
   await confirmTorc(db);
   await confirmMux(db);
   await confirmResend(db);
+  await seedGiveaways(db);
   await ensureWebsites(db);
   await ensureAccessCodes(db, secrets.sessionSecret, secrets.adminCode);
   const caps = { platinum: 0, gold: 0 };
@@ -282,6 +303,7 @@ async function routeAdmin(req, res, url, db, config) {
   if (url.pathname === "/admin/sponsor/delete" && req.method === "POST") return postDeleteSponsor(req, res, db, session);
   if (url.pathname === "/admin/guests/run-of-show.csv" && req.method === "GET") return sendRunOfShow(res, db, session);
   if (url.pathname.startsWith("/admin/guests")) return routeGuestAdmin(req, res, url, db, config, session);
+  if (url.pathname.startsWith("/admin/giveaways")) return routePickerAdmin(req, res, url, db, config, session);
   if (req.method !== "GET") throw new AppError("That page isn’t here.", 404);
   if (url.pathname !== "/admin") throw new AppError("That page isn’t here.", 404);
   if (!session) return html(res, 200, renderAdminLogin({ flash: flashFrom(url) }));
@@ -350,13 +372,22 @@ async function routeShow(req, res, url, db, config) {
     html(res, 200, renderRules({ prizes: await prizeBoard(db, sponsors) }));
     return true;
   }
-  if (url.pathname === "/enter" && req.method === "GET") {
-    const sponsors = await listSponsors(db, config.sessionSecret);
-    html(res, 200, renderEnter({ prizes: await prizeBoard(db, sponsors), message: url.searchParams.get("saved") ? "You’re entered." : "", error: url.searchParams.get("error") || "" }));
+  const enterOne = url.pathname.match(/^\/enter\/([a-z0-9-]+)$/);
+  if ((url.pathname === "/enter" || enterOne) && req.method === "GET") {
+    const open = await openGiveaways(db);
+    const selected = enterOne ? enterOne[1] : "";
+    const visible = selected ? open.filter((giveaway) => giveaway.slug === selected) : open;
+    html(res, 200, renderPickerEnter({
+      giveaways: visible.length || !selected ? visible : [],
+      selected,
+      message: url.searchParams.get("saved") ? "You’re in. Good luck." : "",
+      error: url.searchParams.get("error") || "",
+      secret: config.sessionSecret,
+    }));
     return true;
   }
-  if (url.pathname === "/enter" && req.method === "POST") {
-    await postEnter(req, res, db, config);
+  if ((url.pathname === "/enter" || enterOne) && req.method === "POST") {
+    await postPickerEnter(req, res, db, config, enterOne ? enterOne[1] : "");
     return true;
   }
   if (url.pathname === "/live/goal" && req.method === "GET") {
@@ -415,7 +446,13 @@ async function routeShow(req, res, url, db, config) {
     html(res, 200, renderGuestConfirm({ guest, link: await streamyardLink(db) }));
     return true;
   }
-  if (url.pathname === "/draw" || url.pathname === "/draw/card") {
+  const countApi = url.pathname.match(/^\/api\/giveaways\/([a-z0-9-]+)\/count$/);
+  if (countApi && req.method === "GET") {
+    const giveaway = await giveawayBySlug(db, countApi[1]);
+    json(res, giveaway ? 200 : 404, { count: giveaway ? await entryCount(db, giveaway.id) : 0 });
+    return true;
+  }
+  if (url.pathname === "/draw" || url.pathname.startsWith("/draw/")) {
     await routeDraw(req, res, url, db, config);
     return true;
   }
@@ -531,11 +568,95 @@ async function sendOverlayZip(res, publicDir) {
   res.end(body);
 }
 
-async function postEnter(req, res, db, config) {
+async function postPickerEnter(req, res, db, config, slug) {
   assertSameOrigin(req);
   const ip = header(req, "x-forwarded-for").split(",")[0].trim() || req.socket?.remoteAddress || "local";
-  if (!entryAllowed(ip)) return redirect(res, "/enter?error=" + encodeURIComponent("Too many tries. Wait a few minutes."));
   const fields = await readForm(req);
+  if (!fields.giveaway && slug) fields.giveaway = slug;
+  if (!fields.giveaway) return postEnter(req, res, db, config, fields, ip);
+  try {
+    const saved = await submitEntry(db, fields, { secret: config.sessionSecret, ip });
+    return redirect(res, `/enter/${saved.slug || fields.giveaway}?saved=1`);
+  } catch (err) {
+    if (err instanceof AppError) return redirect(res, `/enter/${encodeURIComponent(fields.giveaway)}?error=` + encodeURIComponent(err.message));
+    throw err;
+  }
+}
+
+async function drawPickerScreen(req, res, db, config, slug) {
+  const giveaway = await giveawayBySlug(db, slug);
+  if (!giveaway) return html(res, 404, renderPickerEnter({ giveaways: [], selected: "", message: "", error: "That drawing isn’t here.", secret: config.sessionSecret }));
+  let reveal = null;
+  let error = "";
+  if (req.method === "POST") {
+    const fields = await readForm(req);
+    try {
+      reveal = await drawPicker(db, slug, { redraw: fields.redraw === "yes" });
+    } catch (err) {
+      if (!(err instanceof AppError)) throw err;
+      error = err.message;
+    }
+  }
+  const fresh = await giveawayBySlug(db, slug);
+  const count = await entryCount(db, fresh.id);
+  const entryUrl = entryUrlFor(fresh.slug);
+  const qr = await QRCode.toDataURL(entryUrl, { margin: 1, width: 320, color: { dark: "#254f55", light: "#fffbed" } });
+  return html(res, 200, renderDrawScreen({ giveaway: fresh, count, qr, reveal, error, entryUrl }));
+}
+
+async function routePickerAdmin(req, res, url, db, config, session) {
+  if (!session || session.role !== "admin") {
+    if (url.pathname.endsWith(".csv")) return text(res, 401, "Jason’s code is required for that.\n");
+    return html(res, 200, renderAdminLogin({ flash: { saved: "", error: "Jason’s code is required." } }));
+  }
+  const file = url.pathname.match(/^\/admin\/giveaways(?:\/([a-z0-9-]+))?\.csv$/);
+  if (file && req.method === "GET") {
+    const rows = await entrantRows(db, file[1] || "");
+    res.statusCode = 200;
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${file[1] || "giveaways"}.csv"`);
+    res.end(entriesCsv(rows));
+    return;
+  }
+  if (req.method === "POST") {
+    const fields = await readForm(req);
+    try {
+      if (url.pathname === "/admin/giveaways") await createGiveaway(db, fields);
+      else if (url.pathname === "/admin/giveaways/save") await updateGiveaway(db, fields);
+      else if (url.pathname === "/admin/giveaways/open") await setGiveawayStatus(db, Number(fields.id), "open");
+      else if (url.pathname === "/admin/giveaways/close") await setGiveawayStatus(db, Number(fields.id), "closed");
+      else if (url.pathname === "/admin/giveaways/delete") {
+        if (fields.confirm !== "yes") throw new AppError("Confirm the delete.");
+        await deleteGiveaway(db, Number(fields.id));
+      } else if (url.pathname === "/admin/giveaways/remove-entry") await removeEntry(db, Number(fields.id));
+      else throw new AppError("That page isn’t here.", 404);
+    } catch (err) {
+      if (err instanceof AppError) return redirect(res, "/admin/giveaways?error=" + encodeURIComponent(err.message));
+      throw err;
+    }
+    return redirect(res, "/admin/giveaways?saved=1");
+  }
+  if (url.pathname !== "/admin/giveaways" || req.method !== "GET") throw new AppError("That page isn’t here.", 404);
+  const giveaways = await listGiveaways(db);
+  const entriesById = new Map();
+  const winnersById = new Map();
+  for (const giveaway of giveaways) {
+    entriesById.set(Number(giveaway.id), await listEntries(db, giveaway.id));
+    winnersById.set(Number(giveaway.id), await listWinners(db, giveaway.id));
+  }
+  return html(res, 200, renderGiveawayAdmin({
+    giveaways,
+    entriesById,
+    winnersById,
+    flash: { saved: url.searchParams.get("saved") ? "Saved." : "", error: url.searchParams.get("error") || "" },
+  }));
+}
+
+async function postEnter(req, res, db, config, preset, presetIp) {
+  assertSameOrigin(req);
+  const ip = presetIp || header(req, "x-forwarded-for").split(",")[0].trim() || req.socket?.remoteAddress || "local";
+  if (!entryAllowed(ip)) return redirect(res, "/enter?error=" + encodeURIComponent("Too many tries. Wait a few minutes."));
+  const fields = preset || await readForm(req);
   const sponsors = await listSponsors(db, config.sessionSecret);
   try {
     const saved = await saveEntry(db, fields, await prizeBoard(db, sponsors));
@@ -551,6 +672,8 @@ async function routeDraw(req, res, url, db, config) {
   if (req.method === "POST") assertSameOrigin(req);
   const session = await currentSession(req, db, config);
   if (!session || session.role !== "admin") return html(res, 200, renderAdminLogin({ flash: { saved: "", error: "Jason’s code is required for the drawing." } }));
+  const pickerDraw = url.pathname.match(/^\/draw\/([a-z0-9-]+)$/);
+  if (pickerDraw && pickerDraw[1] !== "card") return drawPickerScreen(req, res, db, config, pickerDraw[1]);
   const sponsors = await listSponsors(db, config.sessionSecret);
   const prizes = await prizeBoard(db, sponsors);
   if (url.pathname === "/draw/card" && req.method === "GET") {

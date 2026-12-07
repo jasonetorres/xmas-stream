@@ -53,16 +53,9 @@ test("ticker, rules, entry, and draw stay inside the stream rules", async (t) =>
   const enter = await fetch(`${base}/enter`);
   const enterText = await enter.text();
   assert.match(enterText, /Open to US residents only/);
-  assert.match(enterText, /name="us"/);
-  assert.match(enterText, /I live in the United States/);
-  assert.match(enterText, /name="share"/);
-  assert.doesNotMatch(enterText, /name="share"[^>]*checked/);
-  assert.match(enterText, /New MacBook Pro/);
-  assert.match(enterText, /Two \$100 Amazon gift cards/);
-  assert.match(enterText, /Torc/);
-  assert.match(enterText, /<b>Apple Mac mini \(M6\)<\/b><span class="note">12-core M6 · 32GB RAM · 512GB SSD<\/span>/);
+  assert.match(enterText, /No purchase necessary/);
+  assert.match(enterText, /No drawing open right now, stay tuned/);
   assert.doesNotMatch(enterText, /gear bundle/i);
-  assert.doesNotMatch(enterText, /Infinite Red|\$350/);
   assert.match(enterText, /input\[type="checkbox"\][\s\S]*width:22px/);
   assert.match(enterText, /label\.prize[\s\S]*text-align:left/);
 

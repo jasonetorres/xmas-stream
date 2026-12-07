@@ -72,7 +72,7 @@ Seeded sponsors: Laravel, Unkey ($5,000 cash), and Mux (Platinum), Coder ($1,000
 
 `/guests` is the 30-minute guest schedule, 12 slots from 2:00–8:00 PM ET. Requests are open and close Tuesday, Dec 15. The homepage links there with “Grab a guest slot.” Requests stay pending until Jason approves them on `/admin/guests`. No email is sent. The admin page has copyable confirmation text, a calendar file, and the StreamYard guest link. Approved guests are told they get the join link by email before the stream.
 
-`/overlays` is the StreamYard pack. `/enter` is the giveaway, open to US residents only. `/rules` is the official rules. `/draw` is the admin drawing. `/live/goal`, `/live/alerts`, `/live/ticker`, and `/live/up-next` are screen-share boards. See `docs/overlays.md`. Set `TILTIFY_CLIENT_ID` and `TILTIFY_CLIENT_SECRET` (or `TILTIFY_TOKEN`) for the live Tiltify total. Without those, or if Tiltify does not answer, every raised total is $0. Sponsor cash is never added in.
+`/admin/giveaways` is the name-picker desk. Drafts start closed. `/enter` lists only drawings that are open, and `/enter/<slug>` is one drawing. `/draw/<slug>` is the admin draw screen. A scripted giveaway never takes public entries. `/overlays` is the StreamYard pack. `/enter` is the giveaway, open to US residents only. `/rules` is the official rules. `/draw` is the admin drawing. `/live/goal`, `/live/alerts`, `/live/ticker`, and `/live/up-next` are screen-share boards. See `docs/overlays.md`. Set `TILTIFY_CLIENT_ID` and `TILTIFY_CLIENT_SECRET` (or `TILTIFY_TOKEN`) for the live Tiltify total. Without those, or if Tiltify does not answer, every raised total is $0. Sponsor cash is never added in.
 
 ## VideoRC banner
 
