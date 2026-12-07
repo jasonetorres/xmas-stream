@@ -36,6 +36,7 @@ export const prizes = [
   { item: "$1,500 cash", from: "Temporal" },
   { item: "$1,000 cash", from: "Coder" },
   { item: "$500 cash", from: "Resend" },
+  { item: "$350 donation", from: "Infinite Red" },
   { item: "Work Louder keyboard", from: "CodeRabbit" },
   { item: "Amazon gift cards", from: "Torc" },
   { item: "Apple Watch Series 12 (GPS + Cellular) 42mm", from: "Level Up Financial Planning" },

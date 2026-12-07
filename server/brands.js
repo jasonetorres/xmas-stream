@@ -92,12 +92,18 @@ export const BRANDS = {
     logos: ["public/logos/temporal-wordmark-light.svg", "public/logos/temporal-wordmark-dark.svg"],
     hub: "/logos/temporal-wordmark-dark.svg",
   },
+  "infinite-red": {
+    website: "https://infinite.red",
+    logos: ["public/logos/infinite-red.svg"],
+    hub: "/logos/infinite-red.svg",
+  },
 };
 
 const SHOWCASE = [
   { tier: "Platinum", id: "platinum", slugs: ["laravel", "unkey", "mux"] },
   { tier: "Gold", id: "gold", slugs: ["coder", "luke", "kunal", "tighten", "temporal"] },
   { tier: "Silver", id: "silver", slugs: ["coderabbit", "torc", "renderatl", "resend"] },
+  { tier: "Community", id: "community", slugs: ["infinite-red"] },
 ];
 
 export function brandFor(slug) {

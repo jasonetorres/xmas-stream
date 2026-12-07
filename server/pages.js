@@ -426,6 +426,7 @@ const HINTS = {
   mux: "Confirmed Platinum. Dave Kiss stays on this card. The public pages use the black wordmark.",
   resend: "Confirmed Silver, $500 cash.",
   temporal: "Confirmed Gold, $1,500 cash. The 30-minute block is open until a time is booked.",
+  "infinite-red": "Confirmed Community, $350 donation. The public pages use the official mark on a light tile.",
 };
 
 function inviteMessage(sponsor, link) {
