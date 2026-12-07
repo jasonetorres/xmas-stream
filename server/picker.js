@@ -1,0 +1,407 @@
+import crypto from "node:crypto";
+import { AppError } from "./domain.js";
+import { publicName } from "./giveaway.js";
+
+export const MIN_FILL_MS = 3000;
+const TOKEN_TTL_MS = 2 * 60 * 60 * 1000;
+const RATE_WINDOW_MS = 10 * 60 * 1000;
+const RATE_LIMIT = 5;
+
+const DISPOSABLE = new Set([
+  "mailinator.com",
+  "guerrillamail.com",
+  "guerrillamailblock.com",
+  "sharklasers.com",
+  "grr.la",
+  "10minutemail.com",
+  "tempmail.com",
+  "temp-mail.org",
+  "yopmail.com",
+  "trashmail.com",
+  "getnada.com",
+  "dispostable.com",
+  "maildrop.cc",
+  "fakeinbox.com",
+  "throwawaymail.com",
+  "emailondeck.com",
+  "guerrillamail.info",
+  "spam4.me",
+  "trashmail.de",
+  "moakt.com",
+]);
+
+const PROFANITY = [
+  "fuck", "shit", "bitch", "asshole", "bastard", "dick", "cunt", "piss",
+  "nigger", "nigga", "faggot", "retard", "slut", "whore",
+];
+
+const STOCK_DECOYS = [
+  "Avery M.", "Blake T.", "Casey R.", "Drew L.", "Eden P.",
+  "Finley K.", "Gray S.", "Harper J.", "Indie C.", "Jules N.",
+  "Kai P.", "Logan S.", "Morgan A.", "Noah B.", "Parker D.",
+];
+
+const SEED = [
+  { slug: "laravel-macbook", title: "MacBook Pro from Laravel", sponsor: "Laravel", prize: "New MacBook Pro", winners_count: 1 },
+  { slug: "mux-mac-mini", title: "Mac mini (M6) from Mux", sponsor: "Mux", prize: "Apple Mac mini (M6)", winners_count: 1 },
+  { slug: "level-up-watch", title: "Apple Watch Series 12 from Level Up", sponsor: "Level Up Financial Planning", prize: "Apple Watch Series 12 (GPS + Cellular) 42mm", winners_count: 1 },
+  { slug: "wemakedevs-keychron", title: "Keychron keyboards from WeMakeDevs", sponsor: "WeMakeDevs", prize: "5 Keychron keyboards", winners_count: 5 },
+  { slug: "tighten-switch", title: "Nintendo Switch 2 from Tighten", sponsor: "Tighten", prize: "Nintendo Switch 2", winners_count: 1 },
+  { slug: "coderabbit-keyboard", title: "Work Louder keyboard from CodeRabbit", sponsor: "CodeRabbit", prize: "Work Louder keyboard", winners_count: 1 },
+  { slug: "torc-amazon", title: "$100 Amazon gift cards from Torc", sponsor: "Torc", prize: "Two $100 Amazon gift cards", winners_count: 2 },
+  { slug: "renderatl-ticket", title: "All-access RenderATL ticket", sponsor: "RenderATL", prize: "All-access RenderATL ticket", winners_count: 1 },
+  { slug: "special", title: "Special giveaway", sponsor: "", prize: "", winners_count: 1, scripted: 1 },
+];
+
+const hits = new Map();
+
+export function emailKey(email) {
+  const lower = String(email || "").trim().toLowerCase();
+  const at = lower.lastIndexOf("@");
+  if (at < 1) return lower;
+  let local = lower.slice(0, at);
+  let domain = lower.slice(at + 1);
+  const plus = local.indexOf("+");
+  if (plus >= 0) local = local.slice(0, plus);
+  if (domain === "gmail.com" || domain === "googlemail.com") {
+    local = local.replace(/\./g, "");
+    domain = "gmail.com";
+  }
+  return `${local}@${domain}`;
+}
+
+export function ipHash(secret, ip) {
+  return crypto.createHash("sha256").update(`${secret}|${ip || "local"}`).digest("hex");
+}
+
+export function formToken(secret, giveawayId, openedAt) {
+  const payload = `${giveawayId}.${openedAt}`;
+  const mac = crypto.createHmac("sha256", secret).update(payload).digest("hex");
+  return `${payload}.${mac}`;
+}
+
+export function readFormToken(secret, token) {
+  const parts = String(token || "").split(".");
+  if (parts.length !== 3) return null;
+  const [id, opened, mac] = parts;
+  if (!/^\d+$/.test(id) || !/^\d+$/.test(opened) || !/^[a-f0-9]{64}$/.test(mac)) return null;
+  const expected = crypto.createHmac("sha256", secret).update(`${id}.${opened}`).digest("hex");
+  const left = Buffer.from(expected);
+  const right = Buffer.from(mac);
+  if (left.length !== right.length || !crypto.timingSafeEqual(left, right)) return null;
+  return { id: Number(id), openedAt: Number(opened) };
+}
+
+function cleanLine(value, max) {
+  return String(value ?? "").replace(/[\u0000-\u001f\u007f]/g, "").replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+function slugify(title) {
+  const base = cleanLine(title, 80).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48);
+  return base || "giveaway";
+}
+
+function badName(name) {
+  const folded = name.toLowerCase();
+  return PROFANITY.some((word) => new RegExp(`\\b${word}\\b`, "i").test(folded));
+}
+
+function validName(name) {
+  return /^[\p{L}][\p{L}\s.'-]{0,59}$/u.test(name) && name.length >= 2 && name.length <= 60;
+}
+
+function validEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 200;
+}
+
+function rateOk(ip) {
+  const now = Date.now();
+  const recent = (hits.get(ip) || []).filter((at) => now - at < RATE_WINDOW_MS);
+  if (recent.length >= RATE_LIMIT) {
+    hits.set(ip, recent);
+    return false;
+  }
+  recent.push(now);
+  hits.set(ip, recent);
+  return true;
+}
+
+export function resetPickerLimits() {
+  hits.clear();
+}
+
+export async function seedGiveaways(db) {
+  const now = new Date().toISOString();
+  for (const item of SEED) {
+    const existing = await db.get("SELECT id FROM giveaways WHERE slug = ?", [item.slug]);
+    if (existing) continue;
+    await db.run(
+      `INSERT INTO giveaways (slug, title, sponsor, prize, winners_count, status, scripted, preset_name, preset_email, decoys, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'draft', ?, '', '', '', ?, ?)`,
+      [item.slug, item.title, item.sponsor, item.prize, item.winners_count, item.scripted ? 1 : 0, now, now]
+    );
+  }
+}
+
+export async function listGiveaways(db) {
+  return db.all("SELECT * FROM giveaways ORDER BY id");
+}
+
+export async function openGiveaways(db) {
+  return db.all("SELECT * FROM giveaways WHERE status = 'open' AND scripted = 0 ORDER BY id");
+}
+
+export async function giveawayBySlug(db, slug) {
+  return db.get("SELECT * FROM giveaways WHERE slug = ?", [slug]);
+}
+
+async function uniqueSlug(db, title) {
+  const base = slugify(title);
+  let slug = base;
+  let n = 2;
+  while (await db.get("SELECT id FROM giveaways WHERE slug = ?", [slug])) {
+    slug = `${base}-${n}`;
+    n += 1;
+  }
+  return slug;
+}
+
+export async function createGiveaway(db, input) {
+  const title = cleanLine(input.title, 120);
+  if (title.length < 2) throw new AppError("Add a title.");
+  const now = new Date().toISOString();
+  const slug = await uniqueSlug(db, title);
+  const winners = clampWinners(input.winners_count);
+  const row = await db.get(
+    `INSERT INTO giveaways (slug, title, sponsor, prize, winners_count, status, scripted, preset_name, preset_email, decoys, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?) RETURNING id`,
+    [
+      slug,
+      title,
+      cleanLine(input.sponsor, 80),
+      cleanLine(input.prize, 200),
+      winners,
+      input.scripted === "yes" || input.scripted === "on" ? 1 : 0,
+      cleanLine(input.preset_name, 80),
+      cleanLine(input.preset_email, 200).toLowerCase(),
+      cleanBlock(input.decoys),
+      now,
+      now,
+    ]
+  );
+  return { id: Number(row.id), slug };
+}
+
+function clampWinners(value) {
+  const n = Number.parseInt(String(value ?? "1"), 10);
+  if (!Number.isFinite(n) || n < 1) return 1;
+  return Math.min(20, n);
+}
+
+function cleanBlock(value) {
+  return String(value ?? "").replace(/\r\n/g, "\n").split("\n").map((line) => cleanLine(line, 80)).filter(Boolean).slice(0, 40).join("\n");
+}
+
+export async function updateGiveaway(db, input) {
+  const id = Number(input.id);
+  const row = await db.get("SELECT id FROM giveaways WHERE id = ?", [id]);
+  if (!row) throw new AppError("That giveaway is gone.");
+  const title = cleanLine(input.title, 120);
+  if (title.length < 2) throw new AppError("Add a title.");
+  await db.run(
+    `UPDATE giveaways SET title = ?, sponsor = ?, prize = ?, winners_count = ?, scripted = ?, preset_name = ?, preset_email = ?, decoys = ?, updated_at = ? WHERE id = ?`,
+    [
+      title,
+      cleanLine(input.sponsor, 80),
+      cleanLine(input.prize, 200),
+      clampWinners(input.winners_count),
+      input.scripted === "yes" || input.scripted === "on" ? 1 : 0,
+      cleanLine(input.preset_name, 80),
+      cleanLine(input.preset_email, 200).toLowerCase(),
+      cleanBlock(input.decoys),
+      new Date().toISOString(),
+      id,
+    ]
+  );
+}
+
+export async function setGiveawayStatus(db, id, status) {
+  if (status !== "open" && status !== "closed") throw new AppError("That status isn’t available.");
+  const row = await db.get("SELECT id, scripted FROM giveaways WHERE id = ?", [id]);
+  if (!row) throw new AppError("That giveaway is gone.");
+  await db.run("UPDATE giveaways SET status = ?, updated_at = ? WHERE id = ?", [status, new Date().toISOString(), id]);
+}
+
+export async function deleteGiveaway(db, id) {
+  const res = await db.run("DELETE FROM giveaways WHERE id = ?", [id]);
+  if (!res.changes) throw new AppError("That giveaway is gone.");
+}
+
+export async function removeEntry(db, id) {
+  const res = await db.run("DELETE FROM giveaway_entries WHERE id = ?", [id]);
+  if (!res.changes) throw new AppError("That entry is gone.");
+}
+
+export async function listEntries(db, giveawayId) {
+  return db.all("SELECT * FROM giveaway_entries WHERE giveaway_id = ? ORDER BY id", [giveawayId]);
+}
+
+export async function listWinners(db, giveawayId) {
+  return db.all("SELECT * FROM giveaway_winners WHERE giveaway_id = ? ORDER BY id", [giveawayId]);
+}
+
+export async function entryCount(db, giveawayId) {
+  const row = await db.get("SELECT COUNT(*) AS n FROM giveaway_entries WHERE giveaway_id = ?", [giveawayId]);
+  return Number(row?.n || 0);
+}
+
+export async function submitEntry(db, input, { secret, ip }) {
+  if (cleanLine(input.company_site, 80)) return { ok: true, silent: true };
+  if (!rateOk(ip || "local")) throw new AppError("Too many tries. Wait a few minutes.");
+  const slug = cleanLine(input.giveaway, 60);
+  const giveaway = await giveawayBySlug(db, slug);
+  if (!giveaway || giveaway.status !== "open" || Number(giveaway.scripted)) {
+    throw new AppError("That drawing isn’t open.");
+  }
+  const name = cleanLine(input.name, 60);
+  const email = cleanLine(input.email, 200).toLowerCase();
+  if (!validName(name)) throw new AppError("Use your name, letters only, up to 60 characters.");
+  if (badName(name)) throw new AppError("Please use a name we can say on stream.");
+  if (!validEmail(email)) throw new AppError("That email doesn’t look right.");
+  const domain = email.slice(email.lastIndexOf("@") + 1);
+  if (DISPOSABLE.has(domain)) throw new AppError("Use a regular email address.");
+  const us = input.us === "yes" || input.us === "on";
+  const adult = input.adult === "yes" || input.adult === "on";
+  if (!us) throw new AppError("Confirm that you live in the United States.");
+  if (!adult) throw new AppError("Confirm that you are 18 or older.");
+  const token = readFormToken(secret, input.form_token);
+  const now = Date.now();
+  if (!token || token.id !== Number(giveaway.id) || now - token.openedAt < MIN_FILL_MS || token.openedAt > now + 5000 || now - token.openedAt > TOKEN_TTL_MS) {
+    throw new AppError("That was too fast, or the form expired. Refresh the page and try again.");
+  }
+  const key = emailKey(email);
+  const existing = await db.get("SELECT id FROM giveaway_entries WHERE giveaway_id = ? AND email_key = ?", [giveaway.id, key]);
+  if (existing) throw new AppError("You’re already entered in this drawing.");
+  const hash = ipHash(secret, ip);
+  const prior = await db.get(
+    "SELECT COUNT(DISTINCT email_key) AS n FROM giveaway_entries WHERE ip_hash = ? AND email_key != ?",
+    [hash, key]
+  );
+  const flagged = Number(prior?.n || 0) + 1 > 3 ? 1 : 0;
+  try {
+    await db.get(
+      `INSERT INTO giveaway_entries (giveaway_id, name, email, email_key, ip_hash, flagged, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      [giveaway.id, name, email, key, hash, flagged, new Date().toISOString()]
+    );
+  } catch (err) {
+    if (/UNIQUE|duplicate key/i.test(String(err?.message || ""))) {
+      throw new AppError("You’re already entered in this drawing.");
+    }
+    throw err;
+  }
+  return { ok: true, silent: false, slug: giveaway.slug };
+}
+
+async function wonKeys(db) {
+  const rows = await db.all("SELECT email_key FROM giveaway_winners WHERE status = 'winner' AND email_key != ''");
+  return new Set(rows.map((row) => row.email_key));
+}
+
+async function activeWinnerCount(db, giveawayId) {
+  const row = await db.get("SELECT COUNT(*) AS n FROM giveaway_winners WHERE giveaway_id = ? AND status = 'winner'", [giveawayId]);
+  return Number(row?.n || 0);
+}
+
+function onScreen(name) {
+  return publicName({ name });
+}
+
+export async function drawPicker(db, slug, { redraw = false } = {}) {
+  const giveaway = await giveawayBySlug(db, slug);
+  if (!giveaway) throw new AppError("That giveaway is gone.");
+  let skipKey = "";
+  if (redraw) {
+    const current = await db.get(
+      "SELECT id, entry_id, email_key FROM giveaway_winners WHERE giveaway_id = ? AND status = 'winner' ORDER BY id DESC LIMIT 1",
+      [giveaway.id]
+    );
+    if (!current) throw new AppError("Draw a winner before you re-draw.");
+    skipKey = current.email_key || "";
+    await db.run("UPDATE giveaway_winners SET status = 'forfeited' WHERE id = ?", [current.id]);
+  }
+  const taken = await activeWinnerCount(db, giveaway.id);
+  if (!redraw && taken >= Number(giveaway.winners_count)) throw new AppError("Every winner for this drawing is already picked.");
+  const now = new Date().toISOString();
+  if (Number(giveaway.scripted)) {
+    const preset = cleanLine(giveaway.preset_name, 80);
+    if (!preset) throw new AppError("Type the preset winner before you draw a scripted round.");
+    await db.run(
+      `INSERT INTO giveaway_winners (giveaway_id, entry_id, name, email, email_key, status, drawn_at)
+       VALUES (?, NULL, ?, ?, ?, 'winner', ?)`,
+      [giveaway.id, preset, cleanLine(giveaway.preset_email, 200).toLowerCase(), emailKey(giveaway.preset_email), now]
+    );
+    if (taken + 1 >= Number(giveaway.winners_count)) {
+      await db.run("UPDATE giveaways SET status = 'drawn', updated_at = ? WHERE id = ?", [now, giveaway.id]);
+    }
+    return { giveaway, winner: preset, decoys: await decoyNames(db, giveaway, preset) };
+  }
+  const blocked = await wonKeys(db);
+  const entries = await listEntries(db, giveaway.id);
+  const eligible = entries.filter((entry) => !blocked.has(entry.email_key) && entry.email_key !== skipKey);
+  if (!eligible.length) throw new AppError("Nobody eligible is left for this drawing.");
+  const pick = eligible[crypto.randomInt(eligible.length)];
+  const shown = onScreen(pick.name);
+  await db.run(
+    `INSERT INTO giveaway_winners (giveaway_id, entry_id, name, email, email_key, status, drawn_at)
+     VALUES (?, ?, ?, ?, ?, 'winner', ?)`,
+    [giveaway.id, pick.id, shown, pick.email, pick.email_key, now]
+  );
+  if (taken + 1 >= Number(giveaway.winners_count)) {
+    await db.run("UPDATE giveaways SET status = 'drawn', updated_at = ? WHERE id = ?", [now, giveaway.id]);
+  }
+  const others = entries.filter((entry) => entry.id !== pick.id).map((entry) => onScreen(entry.name));
+  return { giveaway, winner: shown, decoys: others.slice(0, 24) };
+}
+
+async function decoyNames(db, giveaway, winner) {
+  const custom = String(giveaway.decoys || "").split("\n").map((line) => onScreen(line)).filter(Boolean);
+  if (custom.length) return custom.filter((name) => name !== winner).slice(0, 24);
+  const rows = await db.all(
+    "SELECT name FROM giveaway_entries WHERE giveaway_id != ? ORDER BY id DESC LIMIT 24",
+    [giveaway.id]
+  );
+  const fromOthers = rows.map((row) => onScreen(row.name)).filter((name) => name && name !== winner);
+  const pool = fromOthers.length ? fromOthers : STOCK_DECOYS;
+  return pool.filter((name) => name !== winner).slice(0, 24);
+}
+
+export async function entrantRows(db, slug) {
+  if (!slug) {
+    return db.all(
+      `SELECT giveaways.title AS giveaway, giveaway_entries.name, giveaway_entries.email, giveaway_entries.created_at, giveaway_entries.flagged
+       FROM giveaway_entries JOIN giveaways ON giveaways.id = giveaway_entries.giveaway_id
+       ORDER BY giveaway_entries.id`
+    );
+  }
+  return db.all(
+    `SELECT giveaways.title AS giveaway, giveaway_entries.name, giveaway_entries.email, giveaway_entries.created_at, giveaway_entries.flagged
+     FROM giveaway_entries JOIN giveaways ON giveaways.id = giveaway_entries.giveaway_id
+     WHERE giveaways.slug = ? ORDER BY giveaway_entries.id`,
+    [slug]
+  );
+}
+
+export function entriesCsv(rows) {
+  const lines = ["giveaway,name,email,entered_at,flagged"];
+  for (const row of rows) {
+    lines.push([row.giveaway, row.name, row.email, row.created_at, Number(row.flagged) ? "yes" : "no"].map(csvCell).join(","));
+  }
+  return `${lines.join("\r\n")}\r\n`;
+}
+
+function csvCell(value) {
+  const text = String(value ?? "");
+  if (/[",\r\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
+  return text;
+}
