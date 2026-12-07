@@ -102,8 +102,8 @@ export const BRANDS = {
 const SHOWCASE = [
   { tier: "Platinum", id: "platinum", slugs: ["laravel", "unkey", "mux"] },
   { tier: "Gold", id: "gold", slugs: ["coder", "luke", "kunal", "tighten", "temporal"] },
-  { tier: "Silver", id: "silver", slugs: ["coderabbit", "torc", "renderatl", "resend"] },
-  { tier: "Community", id: "community", slugs: ["infinite-red"] },
+  { tier: "Silver", id: "silver", slugs: ["coderabbit", "renderatl", "resend"] },
+  { tier: "Community", id: "community", slugs: ["infinite-red", "torc"] },
 ];
 
 export function brandFor(slug) {

@@ -529,6 +529,13 @@ export async function confirmKunal(db) {
   await db.run("UPDATE sponsors SET name = ?, url = ? WHERE id = ?", [name, url, row.id]);
 }
 
+/** A Torc row still marked Silver moves to Community. The prize and logo stay. */
+export async function confirmTorc(db) {
+  const row = await db.get("SELECT id, tier FROM sponsors WHERE slug = ?", ["torc"]);
+  if (!row || row.tier !== "silver") return;
+  await db.run("UPDATE sponsors SET tier = ? WHERE id = ?", ["community", row.id]);
+}
+
 export async function confirmUnkey(db) {
   const row = await db.get("SELECT id, prize_details FROM sponsors WHERE slug = ?", ["unkey"]);
   if (!row) return;
@@ -644,7 +651,7 @@ const SEED = [
   { slug: "kunal", name: WEMAKEDEVS.name, tier: "gold", contact_name: "Kunal", x_handle: "kunalstwt", prize_details: "5 Keychron keyboards" },
   { slug: "tighten", name: "Tighten", tier: "gold", contact_name: "Matt", prize_details: "Nintendo Switch 2", logos: ["mark", "wordmark"] },
   { slug: "coderabbit", name: "CodeRabbit", tier: "silver", prize_details: "Work Louder keyboard" },
-  { slug: "torc", name: "Torc", tier: "silver", prize_details: "Two $100 Amazon gift cards" },
+  { slug: "torc", name: "Torc", tier: "community", prize_details: "Two $100 Amazon gift cards" },
   { slug: "renderatl", name: "RenderATL", tier: "silver", prize_details: "All-access RenderATL ticket" },
   {
     slug: "resend",

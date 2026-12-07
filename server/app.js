@@ -14,6 +14,7 @@ import {
   confirmMux,
   confirmRenderAtl,
   confirmResend,
+  confirmTorc,
   confirmUnkey,
   refreshTightenWordmark,
   ensureAccessCodes,
@@ -169,6 +170,7 @@ export async function createApp(env = {}) {
   await confirmRenderAtl(db);
   await refreshTightenWordmark(db);
   await confirmUnkey(db);
+  await confirmTorc(db);
   await confirmMux(db);
   await confirmResend(db);
   await ensureWebsites(db);
