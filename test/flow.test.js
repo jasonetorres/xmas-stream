@@ -4,7 +4,7 @@ import fs from "node:fs";
 import http from "node:http";
 import test from "node:test";
 import { createApp } from "../server/app.js";
-import { confirmKunal, confirmLuke, confirmMux, confirmRenderAtl, confirmResend, confirmUnkey, ensureAccessCodes, ensureWebsites, refreshTightenWordmark } from "../server/domain.js";
+import { confirmKunal, confirmLuke, confirmMux, confirmRenderAtl, confirmResend, confirmTorc, confirmUnkey, ensureAccessCodes, ensureWebsites, refreshTightenWordmark } from "../server/domain.js";
 import { formatRange } from "../server/time.js";
 
 function assertSponsorCards(html) {
@@ -116,6 +116,18 @@ test("admin code keeps symbols, quotes, and spaces, and health hides the values"
   assert.equal(keptUnkey.prize_details, "A custom Unkey gift");
   await app.db.run("UPDATE sponsors SET prize_details = ? WHERE slug = ?", ["$3,000 cash", "unkey"]);
   await confirmUnkey(app.db);
+  await app.db.run("UPDATE sponsors SET tier = ? WHERE slug = ?", ["silver", "torc"]);
+  await confirmTorc(app.db);
+  const torcTier = await app.db.get("SELECT tier, prize_details FROM sponsors WHERE slug = ?", ["torc"]);
+  assert.equal(torcTier.tier, "community");
+  assert.equal(torcTier.prize_details, "Two $100 Amazon gift cards");
+  await app.db.run("UPDATE sponsors SET tier = ? WHERE slug = ?", ["gold", "torc"]);
+  await confirmTorc(app.db);
+  const keptTorc = await app.db.get("SELECT tier, prize_details FROM sponsors WHERE slug = ?", ["torc"]);
+  assert.equal(keptTorc.tier, "gold");
+  assert.equal(keptTorc.prize_details, "Two $100 Amazon gift cards");
+  await app.db.run("UPDATE sponsors SET tier = ? WHERE slug = ?", ["silver", "torc"]);
+  await confirmTorc(app.db);
   await app.db.run("UPDATE sponsors SET prize_details = ? WHERE slug = ?", ["Streaming gear bundle (details TBA)", "mux"]);
   await confirmMux(app.db);
   const muxPrize = await app.db.get("SELECT prize_details FROM sponsors WHERE slug = ?", ["mux"]);
@@ -351,7 +363,8 @@ test("sponsor portal flow", async (t) => {
   assert.doesNotMatch(home.text, /NuPhy|mark-clear/);
   assert.match(home.text, /href="https:\/\/mux\.com"/);
   assert.match(home.text, /<h3>Silver<\/h3>[\s\S]*src="\/logos\/resend-wordmark-black\.svg"[\s\S]*Resend[\s\S]*\$500 cash/);
-  assert.match(home.text, /<h3>Community<\/h3>[\s\S]*<div class="logo-slot"><img src="\/logos\/infinite-red\.svg"[\s\S]*Infinite Red[\s\S]*\$350 donation[\s\S]*href="https:\/\/infinite\.red"/);
+  assert.match(home.text, /<h3>Community<\/h3>[\s\S]*<div class="logo-slot"><img src="\/logos\/infinite-red\.svg"[\s\S]*Infinite Red[\s\S]*\$350 donation[\s\S]*href="https:\/\/infinite\.red"[\s\S]*src="\/logos\/randstad\.png"[\s\S]*Torc[\s\S]*Two \$100 Amazon gift cards[\s\S]*href="https:\/\/torc\.dev"/);
+  assert.doesNotMatch(home.text.split("<h3>Silver</h3>")[1].split("<h3>")[0], /Torc|randstad/);
   assert.match(home.text, /<h3>Gold<\/h3>[\s\S]*src="\/logos\/temporal-wordmark-dark\.svg"[\s\S]*Temporal[\s\S]*\$1,500 cash[\s\S]*href="https:\/\/temporal\.io"/);
   assert.match(home.text, /href="https:\/\/resend\.com"/);
   assert.doesNotMatch(home.text, /Lucas Casarez|stock compensation|Guest:/);
@@ -395,10 +408,11 @@ test("sponsor portal flow", async (t) => {
   assert.doesNotMatch(pitch.text, /kunalstwt|class="badge">Kunal</);
   assert.doesNotMatch(pitch.text, /Lucas Casarez|stock compensation|Guest:/);
   assertSponsorCards(pitch.text);
-  assert.match(pitch.text, /id="tier-silver"[\s\S]*Open · No timed block[\s\S]*CodeRabbit[\s\S]*src="\/logos\/renderatl-mark-dark\.svg"[\s\S]*All-access RenderATL ticket[\s\S]*src="\/logos\/resend-wordmark-black\.svg"[\s\S]*\$500 cash[\s\S]*Torc/);
+  assert.match(pitch.text, /id="tier-silver"[\s\S]*Open · No timed block[\s\S]*CodeRabbit[\s\S]*src="\/logos\/renderatl-mark-dark\.svg"[\s\S]*All-access RenderATL ticket[\s\S]*src="\/logos\/resend-wordmark-black\.svg"[\s\S]*\$500 cash/);
+  assert.doesNotMatch(pitch.text.split('id="tier-silver"')[1].split('id="tier-')[0], /Torc|randstad/);
   assert.match(pitch.text, /id="tier-gold"[\s\S]*Open · 30-minute block[\s\S]*src="\/logos\/temporal-wordmark-dark\.svg"[\s\S]*\$1,500 cash/);
   assert.doesNotMatch(pitch.text, /davekiss|_christinacodes|Dave Kiss|Christina/);
-  assert.match(pitch.text, /id="tier-community"[\s\S]*Open · No timed block[\s\S]*src="\/logos\/infinite-red\.svg"[\s\S]*Infinite Red[\s\S]*\$350 donation[\s\S]*href="https:\/\/infinite\.red"/);
+  assert.match(pitch.text, /id="tier-community"[\s\S]*Open · No timed block[\s\S]*src="\/logos\/infinite-red\.svg"[\s\S]*Infinite Red[\s\S]*\$350 donation[\s\S]*href="https:\/\/infinite\.red"[\s\S]*src="\/logos\/randstad\.png"[\s\S]*Torc[\s\S]*Two \$100 Amazon gift cards[\s\S]*href="https:\/\/torc\.dev"/);
   assert.match(pitch.text, /<b>\$350 donation<\/b><span>Infinite Red<\/span>/);
   assert.match(pitch.text, /MacBook Pro/);
   assert.doesNotMatch(pitch.text, /Fraunces|__YOUTUBE__|__TIERS__|href="\/admin/);
@@ -487,7 +501,7 @@ test("sponsor portal flow", async (t) => {
   assert.match(desk.text, /2 in the database/);
   assert.match(desk.text, /Website: <a href="https:\/\/laravel\.com"/);
   assert.match(desk.text, /id="sponsor-luke"[\s\S]*Level Up Financial Planning[\s\S]*Lucas Casarez, CFP®[\s\S]*Apple Watch Series 12[\s\S]*stock compensation[\s\S]*Logo: present · public\/logos\/levelup-white\.png[\s\S]*levelupfinancialplanning\.com/);
-  assert.match(desk.text, /id="sponsor-torc"[\s\S]*randstad\.png/);
+  assert.match(desk.text, /id="sponsor-torc"[\s\S]*Community[\s\S]*Two \$100 Amazon gift cards[\s\S]*randstad\.png/);
   assert.match(desk.text, /id="sponsor-kunal"[\s\S]*WeMakeDevs[\s\S]*@kunalstwt[\s\S]*5 Keychron keyboards[\s\S]*wemakedevs-wordmark-light\.svg[\s\S]*https:\/\/www\.wemakedevs\.org\//);
   assert.match(desk.text, /id="sponsor-mux"[\s\S]*Mux[\s\S]*@davekiss[\s\S]*Dave Kiss[\s\S]*Apple Mac mini \(M6\)<br>12-core M6 · 32GB RAM · 512GB SSD[\s\S]*mux-wordmark-white\.svg[\s\S]*https:\/\/mux\.com/);
   assert.match(desk.text, /id="sponsor-resend"[\s\S]*Resend[\s\S]*@_christinacodes[\s\S]*Confirmed Silver, \$500 cash[\s\S]*Christina[\s\S]*resend-wordmark-white\.svg[\s\S]*https:\/\/resend\.com/);

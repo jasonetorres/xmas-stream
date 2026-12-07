@@ -58,6 +58,8 @@ test("ticker, rules, entry, and draw stay inside the stream rules", async (t) =>
   assert.match(enterText, /name="share"/);
   assert.doesNotMatch(enterText, /name="share"[^>]*checked/);
   assert.match(enterText, /New MacBook Pro/);
+  assert.match(enterText, /Two \$100 Amazon gift cards/);
+  assert.match(enterText, /Torc/);
   assert.match(enterText, /<b>Apple Mac mini \(M6\)<\/b><span class="note">12-core M6 · 32GB RAM · 512GB SSD<\/span>/);
   assert.doesNotMatch(enterText, /gear bundle/i);
   assert.doesNotMatch(enterText, /Infinite Red|\$350/);
