@@ -1,3 +1,4 @@
+import { prizeParts, prizePlain } from "./brands.js";
 import { campaign, siteUrl } from "./campaign.js";
 import { bannerLines, tickerText } from "./ticker.js";
 import { onAir, segmentRange } from "./schedule.js";
@@ -94,9 +95,15 @@ export function renderGallery({ items, ticker, lines }) {
   return page("Overlay pack", body);
 }
 
+function prizeItem(prize) {
+  const { title, detail } = prizeParts(prize.prize);
+  const spec = detail ? `<br><span class="note">${esc(detail)}</span>` : "";
+  return `<li><b>${esc(title)}</b> from ${esc(prize.sponsor)}${spec}</li>`;
+}
+
 export function renderRules({ prizes = [] } = {}) {
   const list = prizes.length
-    ? `<ul>${prizes.map((prize) => `<li><b>${esc(prize.prize)}</b> from ${esc(prize.sponsor)}</li>`).join("")}</ul>`
+    ? `<ul>${prizes.map(prizeItem).join("")}</ul>`
     : "<p>The prizes are the ones listed on the entry page.</p>";
   const body = `<div class="wrap"><h1>Official rules</h1>
     <p>These are the rules for the giveaway on Jason Torres’s Birthday + Christmas Stream. The stream benefits <a href="https://www.freecodecamp.org">freeCodeCamp</a>.</p>
@@ -130,8 +137,14 @@ export function renderRules({ prizes = [] } = {}) {
   return page("Official rules", body);
 }
 
+function enterPrize(prize) {
+  const { title, detail } = prizeParts(prize.prize);
+  const spec = detail ? `<span class="note">${esc(detail)}</span>` : "";
+  return `<label class="prize"><input type="checkbox" name="prize" value="${esc(prize.slug)}" ${prize.closed ? "disabled" : ""}><span><b>${esc(title)}</b>${spec}<span class="note">${esc(prize.sponsor)}${prize.closed ? " · drawn" : ""}</span></span></label>`;
+}
+
 export function renderEnter({ prizes, message, error }) {
-  const boxes = prizes.map((prize) => `<label class="prize"><input type="checkbox" name="prize" value="${esc(prize.slug)}" ${prize.closed ? "disabled" : ""}><span><b>${esc(prize.prize)}</b><span class="note">${esc(prize.sponsor)}${prize.closed ? " · drawn" : ""}</span></span></label>`).join("");
+  const boxes = prizes.map(enterPrize).join("");
   const flash = error ? `<p class="banner">${esc(error)}</p>` : message ? `<p class="banner">${esc(message)}</p>` : "";
   const body = `<div class="wrap"><p class="note">Friday, December 18, 2026</p><h1>Enter the giveaway</h1>
     <p class="banner">Open to US residents only.</p>
@@ -155,7 +168,8 @@ export function renderEnter({ prizes, message, error }) {
 export function renderDraw({ prizes, counts, log, reveal, error }) {
   const buttons = prizes.map((prize) => {
     const pool = counts?.get?.(prize.slug) ?? 0;
-    return `<form method="post" action="/draw" style="margin:8px 0"><input type="hidden" name="prize" value="${esc(prize.slug)}"><button class="btn" type="submit">${esc(prize.prize)} · ${esc(prize.sponsor)} · ${pool} in the pool${prize.closed ? " · drawn" : ""}</button>${prize.closed ? `<button class="btn" name="redraw" value="yes" type="submit">Re-draw</button>` : ""}</form>`;
+    const name = prizePlain(prize.prize);
+    return `<form method="post" action="/draw" style="margin:8px 0"><input type="hidden" name="prize" value="${esc(prize.slug)}"><button class="btn" type="submit">${esc(name)} · ${esc(prize.sponsor)} · ${pool} in the pool${prize.closed ? " · drawn" : ""}</button>${prize.closed ? `<button class="btn" name="redraw" value="yes" type="submit">Re-draw</button>` : ""}</form>`;
   }).join("");
   const rows = (log || []).map((row) => `<li>${esc(row.display_name)} · ${esc(row.prize_slug)} · ${esc(row.status)} · ${esc(row.drawn_at)}</li>`).join("");
   const show = reveal ? `<section id="reveal" data-winner="${esc(reveal.display)}" data-names="${esc(JSON.stringify(reveal.decoys || []))}" style="min-height:70vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center">
@@ -169,7 +183,7 @@ export function renderDraw({ prizes, counts, log, reveal, error }) {
       const reel = names.concat([winner, winner]);
       const spin = document.getElementById("spin");
       let i = 0; let delay = 40;
-      function tick(){ spin.textContent = reel[i % reel.length]; i++; delay = Math.min(420, delay + 18); if (delay < 420) setTimeout(tick, delay); else { spin.textContent = winner; document.getElementById("prize").style.display="block"; document.getElementById("prize").textContent = ${JSON.stringify(reveal.prize.prize + " · " + reveal.prize.sponsor)}; burst(); } }
+      function tick(){ spin.textContent = reel[i % reel.length]; i++; delay = Math.min(420, delay + 18); if (delay < 420) setTimeout(tick, delay); else { spin.textContent = winner; document.getElementById("prize").style.display="block"; document.getElementById("prize").textContent = ${JSON.stringify(prizePlain(reveal.prize.prize) + " · " + reveal.prize.sponsor)}; burst(); } }
       function burst(){ const c=document.getElementById("confetti"); const x=c.getContext("2d"); const bits=Array.from({length:80},()=>({x:Math.random()*800,y:0,v:2+Math.random()*4,color:Math.random()>.5?"#f2b33d":"#f5e6b8"})); function frame(){ x.clearRect(0,0,800,300); bits.forEach(b=>{ b.y+=b.v; x.fillStyle=b.color; x.fillRect(b.x,b.y,6,8); }); if(bits.some(b=>b.y<300)) requestAnimationFrame(frame);} frame(); }
       tick();
     </script>` : "";

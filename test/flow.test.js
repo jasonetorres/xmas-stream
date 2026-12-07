@@ -4,7 +4,7 @@ import fs from "node:fs";
 import http from "node:http";
 import test from "node:test";
 import { createApp } from "../server/app.js";
-import { confirmKunal, confirmLuke, confirmRenderAtl, confirmResend, confirmUnkey, ensureAccessCodes, ensureWebsites, refreshTightenWordmark } from "../server/domain.js";
+import { confirmKunal, confirmLuke, confirmMux, confirmRenderAtl, confirmResend, confirmUnkey, ensureAccessCodes, ensureWebsites, refreshTightenWordmark } from "../server/domain.js";
 import { formatRange } from "../server/time.js";
 
 function assertSponsorCards(html) {
@@ -106,6 +106,16 @@ test("admin code keeps symbols, quotes, and spaces, and health hides the values"
   await confirmUnkey(app.db);
   const unkeyPrize = await app.db.get("SELECT prize_details FROM sponsors WHERE slug = ?", ["unkey"]);
   assert.equal(unkeyPrize.prize_details, "$3,000 cash");
+  await app.db.run("UPDATE sponsors SET prize_details = ? WHERE slug = ?", ["Streaming gear bundle (details TBA)", "mux"]);
+  await confirmMux(app.db);
+  const muxPrize = await app.db.get("SELECT prize_details FROM sponsors WHERE slug = ?", ["mux"]);
+  assert.equal(muxPrize.prize_details, "Apple Mac mini (M6)\n12-core M6 · 32GB RAM · 512GB SSD");
+  await app.db.run("UPDATE sponsors SET prize_details = ? WHERE slug = ?", ["A different camera", "mux"]);
+  await confirmMux(app.db);
+  const keptMux = await app.db.get("SELECT prize_details FROM sponsors WHERE slug = ?", ["mux"]);
+  assert.equal(keptMux.prize_details, "A different camera");
+  await app.db.run("UPDATE sponsors SET prize_details = ? WHERE slug = ?", ["Streaming gear bundle (details TBA)", "mux"]);
+  await confirmMux(app.db);
   await app.db.run("UPDATE sponsors SET name = ?, url = ? WHERE slug = ?", ["Custom Org", "https://example.com/kept-kunal", "kunal"]);
   await confirmKunal(app.db);
   const keptKunal = await app.db.get("SELECT name, url FROM sponsors WHERE slug = ?", ["kunal"]);
@@ -271,7 +281,9 @@ test("sponsor portal flow", async (t) => {
   assert.match(home.text, /Multistream/);
   assert.match(home.text, /raising \$10,000 for <a href="https:\/\/www\.freecodecamp\.org">freeCodeCamp<\/a>/);
   assert.match(home.text, /raised for <a href="https:\/\/www\.freecodecamp\.org">freeCodeCamp<\/a>/);
-  assert.match(home.text, /A guest signup for each hour is coming soon/);
+  assert.match(home.text, /Come hang out live for 30 minutes and help raise money for freeCodeCamp\. Pick a half-hour slot — requests close Dec 15\./);
+  assert.match(home.text, /<a class="btn btn-gold" href="\/guests">Grab a guest slot<\/a>/);
+  assert.doesNotMatch(home.text, /coming soon/i);
   assert.doesNotMatch(home.text, /for charity|livestream-fundraiser-for-freecodecamporg/i);
   assert.match(home.text, /\$10,000/);
   assert.match(home.text, /\$0<\/b> of <span id="raised-goal">\$10,000<\/span> raised/);
@@ -279,7 +291,8 @@ test("sponsor portal flow", async (t) => {
   assert.doesNotMatch(home.text, /\$6,000<\/b>/);
   assert.match(home.text, /href="https:\/\/tilt\.fyi\/9va4uz7GEn"/);
   assert.match(home.text, />Donate</);
-  assert.match(home.text, /Platinum[\s\S]*Laravel[\s\S]*Unkey[\s\S]*src="\/logos\/mux-wordmark-black\.svg"[\s\S]*Mux[\s\S]*Streaming gear bundle \(details TBA\)/);
+  assert.match(home.text, /Platinum[\s\S]*Laravel[\s\S]*Unkey[\s\S]*src="\/logos\/mux-wordmark-black\.svg"[\s\S]*Mux[\s\S]*Apple Mac mini \(M6\)<br>12-core M6 · 32GB RAM · 512GB SSD/);
+  assert.doesNotMatch(home.text, /gear bundle/i);
   assert.doesNotMatch(home.text, /@LukeCFPLevelUp/);
   assert.match(home.text, /Coder/);
   assert.match(home.text, /WeMakeDevs/);
@@ -361,7 +374,9 @@ test("sponsor portal flow", async (t) => {
   assert.match(pitch.text, /Nov 20/);
   assert.match(pitch.text, /Nov 30/);
   assert.match(pitch.text, /Dec 22/);
-  assert.match(pitch.text, /id="tier-platinum"[\s\S]*Open · 1-hour block[\s\S]*Laravel[\s\S]*src="\/logos\/mux-wordmark-black\.svg"[\s\S]*<strong>Mux<\/strong><small>Streaming gear bundle \(details TBA\)<\/small>[\s\S]*href="https:\/\/mux\.com"[\s\S]*Unkey[\s\S]*\$3,000 cash/);
+  assert.match(pitch.text, /id="tier-platinum"[\s\S]*Open · 1-hour block[\s\S]*Laravel[\s\S]*src="\/logos\/mux-wordmark-black\.svg"[\s\S]*<strong>Mux<\/strong><small>Apple Mac mini \(M6\)<br>12-core M6 · 32GB RAM · 512GB SSD<\/small>[\s\S]*href="https:\/\/mux\.com"[\s\S]*Unkey[\s\S]*\$3,000 cash/);
+  assert.match(pitch.text, /<b>Apple Mac mini \(M6\)<\/b><span>Mux · 12-core M6 · 32GB RAM · 512GB SSD<\/span>/);
+  assert.doesNotMatch(pitch.text, /gear bundle/i);
   assert.match(pitch.text, /id="tier-gold"[\s\S]*Open · 30-minute block[\s\S]*Coder[\s\S]*src="\/logos\/levelup-dark\.png"[\s\S]*Level Up Financial Planning[\s\S]*Apple Watch Series 12[\s\S]*Tighten[\s\S]*src="\/logos\/wemakedevs-wordmark-dark\.svg"[\s\S]*WeMakeDevs[\s\S]*5 Keychron keyboards/);
   assert.doesNotMatch(pitch.text, /NuPhy|mark-clear/);
   assert.doesNotMatch(pitch.text, /Full ·|sold out|\d+ of \d+|spot is still open|spots are still open/i);
@@ -461,7 +476,7 @@ test("sponsor portal flow", async (t) => {
   assert.match(desk.text, /id="sponsor-luke"[\s\S]*Level Up Financial Planning[\s\S]*Lucas Casarez, CFP®[\s\S]*Apple Watch Series 12[\s\S]*stock compensation[\s\S]*Logo: present · public\/logos\/levelup-white\.png[\s\S]*levelupfinancialplanning\.com/);
   assert.match(desk.text, /id="sponsor-torc"[\s\S]*randstad\.png/);
   assert.match(desk.text, /id="sponsor-kunal"[\s\S]*WeMakeDevs[\s\S]*@kunalstwt[\s\S]*5 Keychron keyboards[\s\S]*wemakedevs-wordmark-light\.svg[\s\S]*https:\/\/www\.wemakedevs\.org\//);
-  assert.match(desk.text, /id="sponsor-mux"[\s\S]*Mux[\s\S]*@davekiss[\s\S]*Dave Kiss[\s\S]*Streaming gear bundle \(details TBA\)[\s\S]*mux-wordmark-white\.svg[\s\S]*https:\/\/mux\.com/);
+  assert.match(desk.text, /id="sponsor-mux"[\s\S]*Mux[\s\S]*@davekiss[\s\S]*Dave Kiss[\s\S]*Apple Mac mini \(M6\)<br>12-core M6 · 32GB RAM · 512GB SSD[\s\S]*mux-wordmark-white\.svg[\s\S]*https:\/\/mux\.com/);
   assert.match(desk.text, /id="sponsor-resend"[\s\S]*Resend[\s\S]*@_christinacodes[\s\S]*Confirmed Silver, \$500 cash[\s\S]*Christina[\s\S]*resend-wordmark-white\.svg[\s\S]*https:\/\/resend\.com/);
   assert.match(desk.text, /id="sponsor-temporal"[\s\S]*Temporal[\s\S]*No block booked[\s\S]*\$1,500 cash[\s\S]*temporal-wordmark-light\.svg[\s\S]*https:\/\/temporal\.io/);
   const codeFile = await client().fetch("/admin/api/sponsor-codes", { headers: { "x-admin-code": "admin-test-code" } });
