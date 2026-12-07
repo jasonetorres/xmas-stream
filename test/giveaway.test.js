@@ -30,6 +30,7 @@ test("ticker, rules, entry, and draw stay inside the stream rules", async (t) =>
   assert.match(ticker, /Open to US residents only/);
   assert.match(ticker, /Laravel/);
   assert.match(ticker, /Temporal/);
+  assert.match(ticker, /Infinite Red/);
   for (const line of bannerLines()) assert.ok(line.length < 200 && !line.includes("\n"));
   assert.equal(bannerLines().some((line) => /Platinum books an hour/i.test(line)), false);
   assert.match(bannerLines().join("\n"), /\/guests/);
@@ -46,6 +47,7 @@ test("ticker, rules, entry, and draw stay inside the stream rules", async (t) =>
   assert.match(rulesText, /New MacBook Pro/);
   assert.match(rulesText, /<b>Apple Mac mini \(M6\)<\/b> from Mux<br><span class="note">12-core M6 · 32GB RAM · 512GB SSD<\/span>/);
   assert.doesNotMatch(rulesText, /gear bundle/i);
+  assert.doesNotMatch(rulesText, /Infinite Red|\$350/);
   assert.match(rulesText, /not affiliated with or endorsed by any platform/);
 
   const enter = await fetch(`${base}/enter`);
@@ -58,6 +60,7 @@ test("ticker, rules, entry, and draw stay inside the stream rules", async (t) =>
   assert.match(enterText, /New MacBook Pro/);
   assert.match(enterText, /<b>Apple Mac mini \(M6\)<\/b><span class="note">12-core M6 · 32GB RAM · 512GB SSD<\/span>/);
   assert.doesNotMatch(enterText, /gear bundle/i);
+  assert.doesNotMatch(enterText, /Infinite Red|\$350/);
   assert.match(enterText, /input\[type="checkbox"\][\s\S]*width:22px/);
   assert.match(enterText, /label\.prize[\s\S]*text-align:left/);
 

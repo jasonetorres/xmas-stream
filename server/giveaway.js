@@ -4,7 +4,7 @@ import { AppError } from "./domain.js";
 
 export function isCashOnly(text) {
   const value = String(text || "").trim();
-  return !value || /^cash donation$/i.test(value) || /^\$[\d,]+ cash$/i.test(value);
+  return !value || /^cash donation$/i.test(value) || /^\$[\d,]+ cash$/i.test(value) || /^\$[\d,]+ donation$/i.test(value);
 }
 
 export function prizeCatalog(sponsors) {

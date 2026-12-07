@@ -180,7 +180,7 @@ export function catalog(sponsors, publicDir, qrs, guests = []) {
       }),
     });
   }
-  const order = ["Platinum", "Gold", "Silver"];
+  const order = ["Platinum", "Gold", "Silver", "Community"];
   const groups = order.map((tier) => ({
     tier,
     sponsors: sponsors.filter((sponsor) => sponsor.tier === tier.toLowerCase()).map((sponsor) => ({
