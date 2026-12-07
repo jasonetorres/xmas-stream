@@ -184,7 +184,12 @@ export async function createApp(env = {}) {
     appBaseUrl: (env.APP_BASE_URL || "").replace(/\/$/, ""),
     publicDir,
     sqlitePath,
-    tiltifyToken: "TILTIFY_TOKEN" in env ? String(env.TILTIFY_TOKEN || "") : "",
+    tiltify: {
+      token: String(env.TILTIFY_TOKEN || ""),
+      clientId: String(env.TILTIFY_CLIENT_ID || ""),
+      clientSecret: String(env.TILTIFY_CLIENT_SECRET || ""),
+      campaignId: String(env.TILTIFY_CAMPAIGN_ID || ""),
+    },
   };
 
   async function handle(req, res) {
@@ -195,7 +200,7 @@ export async function createApp(env = {}) {
           ok: true,
           adminCodeSet: Boolean(config.adminCode),
           sponsorCodeSet: Boolean(config.sponsorCode),
-          tiltifyTokenSet: Boolean(config.tiltifyToken),
+          tiltifyTokenSet: Boolean(config.tiltify.token || (config.tiltify.clientId && config.tiltify.clientSecret)),
         });
       }
       if (req.method !== "GET" && req.method !== "POST") return text(res, 405, "Method not allowed\n");
@@ -213,7 +218,7 @@ export async function createApp(env = {}) {
         const sponsors = await listSponsors(db, config.sessionSecret);
         const file = url.pathname === "/sponsor" || url.pathname === "/sponsor.html" ? "sponsor.html" : "index.html";
         const raw = await fs.promises.readFile(path.join(publicDir, file), "utf8");
-        const live = await liveFundraiser(config.tiltifyToken);
+        const live = await liveFundraiser(config.tiltify);
         const body = applyHome(raw, sponsors, live.raised).replaceAll("__TIERS__", tiersHtml(sponsors, config.caps)).replaceAll("__SCHEDULE__", scheduleHtml());
         res.statusCode = 200;
         res.setHeader("Content-Type", "text/html; charset=utf-8");
@@ -222,7 +227,7 @@ export async function createApp(env = {}) {
         res.end(body);
         return;
       }
-      await serveStatic(res, url.pathname, publicDir, config.tiltifyToken);
+      await serveStatic(res, url.pathname, publicDir, config.tiltify);
     } catch (err) {
       if (err instanceof AppError || err.status) {
         const message = err instanceof AppError ? err.message : "That didn’t work.";
@@ -284,7 +289,7 @@ async function routeAdmin(req, res, url, db, config) {
   const sponsors = await listSponsors(db, config.sessionSecret, { withCodes: true });
   const prizes = await prizeBoard(db, sponsors);
   const counts = await entryCounts(db, prizes);
-  const live = await liveFundraiser(config.tiltifyToken);
+  const live = await liveFundraiser(config.tiltify);
   return html(
     res,
     200,
@@ -321,7 +326,7 @@ function entryAllowed(ip) {
 
 async function routeShow(req, res, url, db, config) {
   if (url.pathname === "/api/live/goal" && req.method === "GET") {
-    const data = await liveFundraiser(config.tiltifyToken);
+    const data = await liveFundraiser(config.tiltify);
     json(res, 200, { goal: data.goal, raised: data.raised, source: data.source, donations: data.donations });
     return true;
   }
@@ -1037,7 +1042,7 @@ function text(res, status, body) {
   res.end(body);
 }
 
-async function serveStatic(res, pathname, publicDir, tiltifyToken = "") {
+async function serveStatic(res, pathname, publicDir, tiltify = {}) {
   let decoded = pathname;
   try {
     decoded = decodeURIComponent(pathname);
@@ -1074,7 +1079,7 @@ async function serveStatic(res, pathname, publicDir, tiltifyToken = "") {
   res.setHeader("Cache-Control", ext === ".html" ? "no-cache" : "public, max-age=3600");
   const body = await fs.promises.readFile(file);
   if (path.basename(file) === "index.html" || path.basename(file) === "sponsor.html") {
-    const live = await liveFundraiser(tiltifyToken);
+    const live = await liveFundraiser(tiltify);
     return res.end(applyHome(body.toString("utf8"), [], live.raised));
   }
   res.end(body);
