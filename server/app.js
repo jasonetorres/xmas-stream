@@ -651,6 +651,7 @@ async function drawPickerScreen(req, res, db, config, slug) {
     testSpin,
     names: snap?.names || [],
     preset: String(fresh.preset_name || "").trim(),
+    winners: snap?.winners || [],
   }));
 }
 
@@ -716,7 +717,7 @@ async function routePickerAdmin(req, res, url, db, config, session) {
   const summaries = [];
   for (const giveaway of giveaways) {
     const snap = await giveawaySnapshot(db, giveaway.slug);
-    summaries.push({ ...giveaway, count: snap?.count || 0, winner: snap?.winner || "" });
+    summaries.push({ ...giveaway, count: snap?.count || 0, winner: snap?.winner || "", winners: snap?.winners || [], winnersCount: snap?.winnersCount || giveaway.winners_count });
   }
   return html(res, 200, renderGiveawayAdmin({
     giveaways: summaries,
@@ -758,7 +759,7 @@ async function renderGiveawayDetailPage(res, db, slug, url) {
     ? ""
     : await QRCode.toDataURL(entryUrl, { margin: 1, width: 280, color: { dark: "#254f55", light: "#fffbed" } });
   return html(res, 200, renderGiveawayDetail({
-    giveaway: { ...giveaway, winner: snap?.winner || "" },
+    giveaway: { ...giveaway, winner: snap?.winner || "", winners: snap?.winners || [] },
     entries,
     flash: adminFlash(url),
     qr,

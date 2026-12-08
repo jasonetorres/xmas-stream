@@ -45,10 +45,10 @@ const SEED = [
   { slug: "laravel-macbook", title: "MacBook Pro from Laravel", sponsor: "Laravel", prize: "New MacBook Pro", winners_count: 1 },
   { slug: "mux-mac-mini", title: "Mac mini (M6) from Mux", sponsor: "Mux", prize: "Apple Mac mini (M6)", winners_count: 1 },
   { slug: "level-up-watch", title: "Apple Watch Series 12 from Level Up", sponsor: "Level Up Financial Planning", prize: "Apple Watch Series 12 (GPS + Cellular) 42mm", winners_count: 1 },
-  { slug: "wemakedevs-keychron", title: "Keychron keyboards from WeMakeDevs", sponsor: "WeMakeDevs", prize: "5 Keychron keyboards", winners_count: 5 },
+  { slug: "wemakedevs-keychron", title: "5 Keychron keyboards from WeMakeDevs", sponsor: "WeMakeDevs", prize: "5 Keychron keyboards", winners_count: 5 },
   { slug: "tighten-switch", title: "Nintendo Switch 2 from Tighten", sponsor: "Tighten", prize: "Nintendo Switch 2", winners_count: 1 },
   { slug: "coderabbit-keyboard", title: "Work Louder keyboard from CodeRabbit", sponsor: "CodeRabbit", prize: "Work Louder keyboard", winners_count: 1 },
-  { slug: "torc-amazon", title: "$100 Amazon gift cards from Torc", sponsor: "Torc", prize: "Two $100 Amazon gift cards", winners_count: 2 },
+  { slug: "torc-amazon", title: "2 × $100 Amazon gift cards from Torc", sponsor: "Torc", prize: "Two $100 Amazon gift cards", winners_count: 2 },
   { slug: "renderatl-ticket", title: "All-access RenderATL ticket", sponsor: "RenderATL", prize: "All-access RenderATL ticket", winners_count: 1 },
   { slug: "drawing-2", title: "Giveaway", sponsor: "", prize: "", winners_count: 1, scripted: 1, kind: "scripted" },
   { slug: "drawing-1", title: "Test drawing", sponsor: "", prize: "", winners_count: 1, kind: "practice", status: "open" },
@@ -193,10 +193,39 @@ async function renameLegacyGiveaways(db) {
   }
 }
 
+async function tuneGiveaways(db) {
+  const now = new Date().toISOString();
+  const titled = [
+    ["wemakedevs-keychron", "Keychron keyboards from WeMakeDevs", "5 Keychron keyboards from WeMakeDevs", 5],
+    ["torc-amazon", "$100 Amazon gift cards from Torc", "2 × $100 Amazon gift cards from Torc", 2],
+  ];
+  for (const [slug, oldTitle, title, winners] of titled) {
+    const row = await db.get("SELECT id, title, winners_count FROM giveaways WHERE slug = ?", [slug]);
+    if (!row) continue;
+    const nextTitle = row.title === oldTitle ? title : row.title;
+    const count = Math.max(Number(row.winners_count) || 1, winners);
+    await db.run("UPDATE giveaways SET title = ?, winners_count = ?, updated_at = ? WHERE id = ?", [nextTitle, count, now, row.id]);
+  }
+  await db.run(
+    "UPDATE giveaways SET kind = 'practice', scripted = 0, updated_at = ? WHERE slug = 'test' AND kind = 'normal'",
+    [now]
+  );
+}
+
+export function giveawayPrizeLine(giveaway) {
+  const n = Number(giveaway?.winners_count) || 1;
+  if (n <= 1) return "";
+  const blob = `${giveaway.title || ""} ${giveaway.prize || ""}`.toLowerCase();
+  if (blob.includes("keyboard")) return `${n} keyboards to give away`;
+  if (blob.includes("gift card")) return `${n} gift cards to give away`;
+  return `${n} winners to give away`;
+}
+
 export async function seedGiveaways(db) {
   await ensureDummyColumn(db);
   await ensurePracticeColumns(db);
   await renameLegacyGiveaways(db);
+  await tuneGiveaways(db);
   const now = new Date().toISOString();
   for (const item of SEED) {
     const existing = await db.get("SELECT id FROM giveaways WHERE slug = ?", [item.slug]);
@@ -348,6 +377,7 @@ export async function giveawaySnapshot(db, slug) {
   if (!giveaway) return null;
   const entries = await listEntries(db, giveaway.id);
   const winners = await listWinners(db, giveaway.id);
+  const active = winners.filter((row) => row.status === "winner");
   const current = winners.filter((row) => row.status === "winner" || row.status === "practice").at(-1);
   return {
     slug: giveaway.slug,
@@ -356,6 +386,8 @@ export async function giveawaySnapshot(db, slug) {
     count: entries.length,
     names: entries.map((entry) => onScreen(entry.name)),
     winner: current?.name || "",
+    winners: active.map((row) => row.name),
+    winnersCount: Number(giveaway.winners_count) || 1,
   };
 }
 
@@ -508,7 +540,7 @@ export async function drawPicker(db, slug, { redraw = false } = {}) {
     if (kind === "scripted" && taken + 1 >= Number(giveaway.winners_count)) {
       await db.run("UPDATE giveaways SET status = 'drawn', updated_at = ? WHERE id = ?", [now, giveaway.id]);
     }
-    return { giveaway, winner: preset, decoys: await scriptedReel(db, giveaway, preset) };
+    return { giveaway, winner: preset, decoys: await scriptedReel(db, giveaway, preset), place: taken + 1, total: Number(giveaway.winners_count) || 1 };
   }
   const practice = kind === "practice";
   const blocked = practice ? new Set() : await wonKeys(db);
@@ -526,7 +558,7 @@ export async function drawPicker(db, slug, { redraw = false } = {}) {
     await db.run("UPDATE giveaways SET status = 'drawn', updated_at = ? WHERE id = ?", [now, giveaway.id]);
   }
   const others = entries.filter((entry) => entry.id !== pick.id).map((entry) => onScreen(entry.name));
-  return { giveaway, winner: shown, decoys: others.slice(0, 24) };
+  return { giveaway, winner: shown, decoys: others.slice(0, 24), place: taken + 1, total: Number(giveaway.winners_count) || 1 };
 }
 
 async function scriptedReel(db, giveaway, winner) {

@@ -1,4 +1,4 @@
-import { formToken, giveawayKind } from "./picker.js";
+import { formToken, giveawayKind, giveawayPrizeLine } from "./picker.js";
 import { siteUrl } from "./campaign.js";
 
 function esc(value) {
@@ -58,6 +58,8 @@ body.stage { overflow:hidden; height:100vh; }
 .slot { width:100%; line-height:1.05; }
 .slot.prev, .slot.next { height:110px; font-size:40px; opacity:.32; }
 .slot.now { min-height:180px; font-size:112px; font-weight:700; }
+.give { margin:0 0 8px; font-size:28px; font-weight:700; color:var(--gold); }
+.strip { width:100%; margin:12px 0 0; padding:0 28px; font-size:22px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .win-flag { margin:0 0 8px; font-size:54px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--gold); }
 .win-flag[hidden] { display:none; }
 .side { align-self:center; padding:36px 28px; border-radius:36px; background:#fffbed; border:3px solid #fbd475; text-align:center; box-shadow:0 8px 0 #254f5512; }
@@ -181,7 +183,16 @@ function kindNote(giveaway) {
   return `<span class="kind">${label}</span>`;
 }
 
-export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl, testSpin, names = [], preset = "" }) {
+function winnerSummary(giveaway) {
+  const total = Number(giveaway.winners_count || giveaway.winnersCount) || 1;
+  const names = giveaway.winners || [];
+  const slots = total > 1 ? `${total} winners` : "";
+  if (slots && names.length) return `${slots} · ${names.join(" · ")}`;
+  if (slots) return slots;
+  return names.length ? `Winner: ${names[names.length - 1]}` : giveaway.winner ? `Winner: ${giveaway.winner}` : "No winner yet";
+}
+
+export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl, testSpin, names = [], preset = "", winners = [] }) {
   const shortUrl = entryUrl.replace(/^https?:\/\//, "");
   const reelNames = reveal ? [...(reveal.decoys || []), reveal.winner] : [];
   const rehearsal = testSpin || { allowed: false, dummies: [], reel: [], record: false };
@@ -189,14 +200,20 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
     ? `<label>Name<input id="spin-name" maxlength="80" autocomplete="off"></label><div id="spin-picks">${rehearsal.dummies.map((name) => `<button class="btn ghost" type="button" data-pick="${esc(name)}">${esc(name)}</button>`).join("")}</div><button class="btn" type="button" id="spin-go">Spin</button>`
     : `<p id="spin-block">Not available: this drawing has real entries</p>`;
   const kind = giveawayKind(giveaway);
+  const total = Number(giveaway.winners_count) || 1;
+  const place = reveal?.place || winners.length || 0;
+  const banner = total > 1 && place > 0 ? `Winner ${place} of ${total}` : "Winner!";
+  const prizeLine = giveawayPrizeLine(giveaway);
   const qrBlock = kind === "scripted" ? "" : `<img class="qr" alt="QR code for the entry page" src="${esc(qr)}"><p class="url" id="entry-link">${esc(shortUrl)}</p>`;
   const body = `<div class="board" id="board">
       <h1 id="draw-title">${esc(giveaway.title)}</h1>
       <div class="reel" id="reel">
-        <p class="win-flag" id="winner-banner" hidden>Winner!</p>
+        ${prizeLine ? `<p class="give" id="give-line">${esc(prizeLine)}</p>` : `<p class="give" id="give-line" hidden></p>`}
+        <p class="win-flag" id="winner-banner" hidden>${esc(banner)}</p>
         <div class="slot prev" id="reel-prev"></div>
         <div class="slot now" id="reel-now">Scan to enter</div>
         <div class="slot next" id="reel-next"></div>
+        <p class="strip" id="winner-strip">${winners.map((name) => esc(name)).join(" · ")}</p>
         <canvas id="confetti" width="1200" height="700"></canvas>
       </div>
       <aside class="side">
@@ -211,7 +228,7 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
     <button id="spin-hotspot" type="button"></button>
     <div id="spin-overlay" hidden><div id="spin-panel">${spinPanel}</div></div>
     <script>
-      const boot = ${JSON.stringify({ names: names.slice(0, 40), preset, revealWinner: reveal?.winner || "", revealReel: reelNames })};
+      const boot = ${JSON.stringify({ names: names.slice(0, 40), preset, revealWinner: reveal?.winner || "", revealReel: reelNames, place, total, winners })};
       const board = document.getElementById("board");
       function fit(){ const scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080); board.style.transform = "translate(-50%, -50%) scale(" + scale + ")"; }
       fit();
@@ -244,7 +261,17 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
           function frame(){ x.clearRect(0, 0, canvas.width, canvas.height); bits.forEach(function (b) { b.y += b.v; x.fillStyle = b.color; x.fillRect(b.x, b.y, 8, 12); }); if (bits.some(function (b) { return b.y < canvas.height; })) requestAnimationFrame(frame); }
           frame();
         }
-        function land(){ show(list, list.length - 1); banner.hidden = false; burst(); window.spinBusy = false; }
+        function land(){
+          show(list, list.length - 1);
+          const spot = boot.place || 1;
+          banner.textContent = boot.total > 1 ? "Winner " + spot + " of " + boot.total : "Winner!";
+          banner.hidden = false;
+          const strip = document.getElementById("winner-strip");
+          if (strip && winner && (boot.winners || []).indexOf(winner) < 0) boot.winners = (boot.winners || []).concat([winner]);
+          if (strip) strip.textContent = (boot.winners || []).join(" · ");
+          burst();
+          window.spinBusy = false;
+        }
         if (reduced) { land(); return; }
         let step = 0;
         const total = 26;
@@ -299,6 +326,10 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
           roster = (data.names || []).slice(0, 40);
           if (spinState.preset && roster.indexOf(spinState.preset) < 0) roster.push(spinState.preset);
           if (!window.spinBusy && banner.hidden) show(roster, cursor);
+          const strip = document.getElementById("winner-strip");
+          if (strip && !window.spinBusy) strip.textContent = (data.winners || []).join(" · ");
+          if (Array.isArray(data.winners)) boot.winners = data.winners;
+          if (data.winnersCount) boot.total = Number(data.winnersCount) || boot.total;
         } catch (e) {}
       }
       setInterval(pull, 2000);
@@ -319,7 +350,7 @@ export function renderGiveawayAdmin({ giveaways, flash }) {
       ${statusBadge(giveaway.status)}
       ${kindNote(giveaway)}
       <span data-count>${Number(giveaway.count) || 0} ${Number(giveaway.count) === 1 ? "entry" : "entries"}</span>
-      <span data-winner>${giveaway.winner ? `Winner: ${esc(giveaway.winner)}` : "No winner yet"}</span>
+      <span data-winner>${esc(winnerSummary(giveaway))}</span>
     </a>`).join("");
   const body = `<div class="wrap"><p><a href="/admin">Back to the desk</a></p><h1>Giveaways</h1>
     ${toast(flash)}
@@ -355,7 +386,12 @@ export function renderGiveawayAdmin({ giveaways, flash }) {
             const n = Number(row.count) || 0;
             if (count) count.textContent = n + (n === 1 ? " entry" : " entries");
             const winner = card.querySelector("[data-winner]");
-            if (winner) winner.textContent = row.winner ? "Winner: " + row.winner : "No winner yet";
+            if (winner) {
+              const total = Number(row.winnersCount) || 1;
+              const names = row.winners || [];
+              const slots = total > 1 ? total + " winners" : "";
+              winner.textContent = slots && names.length ? slots + " · " + names.join(" · ") : slots || (names.length ? "Winner: " + names[names.length - 1] : (row.winner ? "Winner: " + row.winner : "No winner yet"));
+            }
           });
         } catch (e) {}
       }
@@ -374,7 +410,7 @@ export function renderGiveawayDetail({ giveaway, entries, flash, qr, entryUrl })
     ${toast(flash)}
     <p class="row">${statusBadge(giveaway.status, "status-badge")} ${kindNote(giveaway)}</p>
     <h1 id="admin-title">${esc(giveaway.title)}</h1>
-    <p class="note"><span id="admin-count">${entries.length} ${entries.length === 1 ? "entry" : "entries"}</span> · <span id="admin-winner">${giveaway.winner ? `Winner: ${esc(giveaway.winner)}` : "No winner yet"}</span></p>
+    <p class="note"><span id="admin-count">${entries.length} ${entries.length === 1 ? "entry" : "entries"}</span> · <span id="admin-winner">${esc(winnerSummary(giveaway))}</span></p>
     <section class="step">
       <h2>1. Edit the title</h2>
       <p class="note">People see this name on the entry page and the draw screen.</p>
@@ -401,12 +437,13 @@ export function renderGiveawayDetail({ giveaway, entries, flash, qr, entryUrl })
     <section class="step">
       <h2>4. Draw a winner</h2>
       <p class="note">Open the draw screen, then draw the winner when the room is ready.</p>
-      ${giveawayKind(giveaway) !== "normal" ? `<form method="post" action="/admin/giveaways/save">
+      ${giveawayKind(giveaway) === "normal" && String(giveaway.preset_name || "").trim() ? `<p class="banner">Preset winners only work on Practice or Scripted drawings.</p>` : ""}
+      <form method="post" action="/admin/giveaways/save">
         <input type="hidden" name="id" value="${giveaway.id}">
         <input type="hidden" name="note" value="preset">
         <label>Winner to land on, optional<input name="preset_name" maxlength="80" value="${esc(giveaway.preset_name)}"></label>
         <button class="btn" type="submit">Save winner</button>
-      </form>` : ""}
+      </form>
       <p class="row"><a class="btn big" href="/draw/${esc(giveaway.slug)}" target="_blank" rel="noopener">Open draw screen</a></p>
       <form method="post" action="/draw/${esc(giveaway.slug)}" target="_blank"><button class="btn" type="submit">Draw winner</button></form>
     </section>
@@ -460,7 +497,12 @@ export function renderGiveawayDetail({ giveaway, entries, flash, qr, entryUrl })
           const count = document.getElementById("admin-count");
           if (count) count.textContent = n + (n === 1 ? " entry" : " entries");
           const winner = document.getElementById("admin-winner");
-          if (winner) winner.textContent = data.winner ? "Winner: " + data.winner : "No winner yet";
+          if (winner) {
+            const total = Number(data.winnersCount) || 1;
+            const names = data.winners || [];
+            const slots = total > 1 ? total + " winners" : "";
+            winner.textContent = slots && names.length ? slots + " · " + names.join(" · ") : slots || (names.length ? "Winner: " + names[names.length - 1] : (data.winner ? "Winner: " + data.winner : "No winner yet"));
+          }
         } catch (e) {}
       }
       setInterval(pull, 2000);
