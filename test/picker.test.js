@@ -468,3 +468,53 @@ test("admin actions update the live state and the giveaway page", async (t) => {
   assert.equal(alias.status, 301);
   assert.match(alias.headers.get("location"), /\/draw\/drawing-2$/);
 });
+
+test("practice and scripted draws land on the preset name", async (t) => {
+  const app = await createApp({
+    SESSION_SECRET: "test-secret-test-secret",
+    ADMIN_CODE: "admin-test-code",
+    SPONSOR_CODE: "sponsor-test-code",
+    SQLITE_PATH: ":memory:",
+  });
+  const server = http.createServer((req, res) => app.handle(req, res));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  t.after(async () => {
+    server.close();
+    await app.close();
+  });
+  const origin = { "content-type": "application/x-www-form-urlencoded", origin: base };
+  const login = await fetch(`${base}/admin/login`, { method: "POST", headers: origin, body: "code=admin-test-code", redirect: "manual" });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const post = (path, body) => fetch(`${base}${path}`, { method: "POST", headers: { ...origin, cookie }, body, redirect: "manual" });
+  const round = await app.db.get("SELECT id FROM giveaways WHERE slug = ?", ["drawing-1"]);
+  const saved = await post("/admin/giveaways/save", `id=${round.id}&note=preset&preset_name=Roxy`);
+  assert.match(saved.headers.get("location"), /saved=preset/);
+  const detail = await (await fetch(`${base}/admin/giveaways/drawing-1`, { headers: { cookie } })).text();
+  assert.match(detail, /Winner to land on, optional/);
+  assert.match(detail, /value="Roxy"/);
+  await post("/admin/giveaways/seed-dummies", `id=${round.id}&count=50`);
+  const drawn = await (await fetch(`${base}/draw/drawing-1`, { method: "POST", headers: { ...origin, cookie }, body: "" })).text();
+  assert.match(drawn, /Roxy/);
+  assert.match(drawn, /Scan to enter/);
+  assert.match(drawn, /Winner!/);
+  assert.doesNotMatch(drawn, /id="names"/);
+  const state = await (await fetch(`${base}/api/giveaways/drawing-1/state`)).json();
+  assert.equal(state.winner, "Roxy");
+  await post("/admin/giveaways/reset", `id=${round.id}`);
+  const cleared = await (await fetch(`${base}/api/giveaways/drawing-1/state`)).json();
+  assert.equal(cleared.winner, "");
+  await fetch(`${base}/draw/drawing-1`, { method: "POST", headers: { ...origin, cookie }, body: "redraw=yes" });
+  const again = await (await fetch(`${base}/api/giveaways/drawing-1/state`)).json();
+  assert.equal(again.winner, "Roxy");
+  const prize = await app.db.get("SELECT id FROM giveaways WHERE slug = ?", ["mux-mac-mini"]);
+  await app.db.run("UPDATE giveaways SET preset_name = ? WHERE id = ?", ["Roxy", prize.id]);
+  await app.db.run(
+    `INSERT INTO giveaway_entries (giveaway_id, name, email, email_key, ip_hash, flagged, is_dummy, is_practice, created_at)
+     VALUES (?, 'Jane Doe', 'jane-preset@example.com', 'jane-preset@example.com', '', 0, 0, 0, ?)`,
+    [prize.id, new Date().toISOString()]
+  );
+  await fetch(`${base}/draw/mux-mac-mini`, { method: "POST", headers: { ...origin, cookie }, body: "" });
+  const ignored = await app.db.get("SELECT name FROM giveaway_winners WHERE giveaway_id = ? AND status = 'winner'", [prize.id]);
+  assert.equal(ignored.name, "Jane D.");
+});
