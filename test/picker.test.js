@@ -585,7 +585,7 @@ test("multi-winner drawings keep each winner until reset", async (t) => {
   );
   await seedGiveaways(app.db);
   const practice = await app.db.get("SELECT kind, scripted FROM giveaways WHERE slug = ?", ["test"]);
-  assert.equal(practice.kind, "practice");
+  assert.equal(practice.kind, "normal");
   assert.equal(Number(practice.scripted), 0);
 });
 

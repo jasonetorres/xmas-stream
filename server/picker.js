@@ -294,10 +294,6 @@ async function tuneGiveaways(db) {
     const count = Math.max(Number(row.winners_count) || 1, winners);
     await db.run("UPDATE giveaways SET title = ?, winners_count = ?, updated_at = ? WHERE id = ?", [nextTitle, count, now, row.id]);
   }
-  await db.run(
-    "UPDATE giveaways SET kind = 'practice', scripted = 0, updated_at = ? WHERE slug = 'test' AND kind = 'normal'",
-    [now]
-  );
   for (const [slug, sponsorSlug] of Object.entries(SPONSOR_LINKS)) {
     await db.run(
       "UPDATE giveaways SET sponsor_slug = ? WHERE slug = ? AND (sponsor_slug IS NULL OR sponsor_slug = '')",
