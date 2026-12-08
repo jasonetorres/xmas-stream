@@ -74,8 +74,8 @@ function page(title, body, { live = false, mode = "" } = {}) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap">
-<link rel="stylesheet" href="/theme.css">
-<style>${css}</style></head><body class="${cls}">${body}</body></html>`;
+<link rel="stylesheet" href="/theme.css?v=3">
+<style>${css}</style></head><body class="${cls}">${body}<script src="/snow.js"></script></body></html>`;
 }
 
 export function renderGallery({ items, ticker, lines }) {

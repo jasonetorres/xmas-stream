@@ -44,7 +44,7 @@ function shell({ title, body, wide, section = "sponsor" }) {
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400..700;1,400..700&display=swap">
-<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/theme.css?v=3">
 <style>
 :root {
   --ground: #e7f6f4; --panel: #fffbed; --line: #c6dbcc;
@@ -179,6 +179,7 @@ document.querySelectorAll("[data-copy]").forEach(function (btn) {
   });
 });
 </script>
+<script src="/snow.js"></script>
 </body>
 </html>`;
 }

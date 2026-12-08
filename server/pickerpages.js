@@ -79,7 +79,6 @@ body.stage { overflow:hidden; height:100vh; }
 .reel.revealed .slot.prev, .reel.revealed .slot.next { opacity:0; height:0; min-height:0; overflow:hidden; margin:0; padding:0; }
 .reel.revealed .win-flag { margin:0 0 40px; }
 .win-flag[hidden] { display:none; }
-.snow { pointer-events:none; position:fixed; inset:0; background-image:radial-gradient(circle, #fff 1.2px, transparent 1.4px); background-size:90px 120px; opacity:.55; }
 #confetti { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 .controls { position:fixed; left:50%; bottom:4vh; transform:translateX(-50%); display:flex; gap:8px; align-items:center; margin:0; padding:8px 14px; border-radius:999px; background:#fffbed; border:2px solid var(--line); opacity:0; pointer-events:none; z-index:6; }
 body.stage:hover .controls, .controls.on { opacity:1; pointer-events:auto; }
@@ -90,12 +89,11 @@ body.stage:hover .controls, .controls.on { opacity:1; pointer-events:auto; }
 #spin-picks { display:flex; flex-wrap:wrap; gap:6px; max-height:180px; overflow:auto; }
 #spin-picks button { min-height:36px; margin:0; padding:0 10px; font-size:.82rem; }
 @media (max-width:800px) { .pick { grid-template-columns:minmax(0,1fr); } }
-@media (prefers-reduced-motion: reduce) { .snow { display:none; } }
 `;
 
 function page(title, body, { stage = false } = {}) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap"><style>${css}</style></head><body class="${stage ? "stage" : ""}">${stage ? `<div class="snow" aria-hidden="true"></div>` : ""}${body}</body></html>`;
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap"><style>${css}</style></head><body class="${stage ? "stage" : ""}">${body}<script src="/snow.js"></script></body></html>`;
 }
 
 function when(iso) {
@@ -262,6 +260,7 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
     <div class="controls" id="controls">
       ${error ? `<p class="banner">${esc(error)}</p>` : ""}
       <form method="post" action="/draw/${esc(giveaway.slug)}"><button class="btn" type="submit">Draw</button> <button class="btn ghost" name="redraw" value="yes" type="submit">Redraw</button> <button class="btn ghost" name="reset" value="yes" type="submit">Reset</button></form>
+      <button class="btn ghost" type="button" id="snow-toggle">Full snow</button>
     </div>
     <button id="spin-hotspot" type="button"></button>
     <div id="spin-overlay" hidden><div id="spin-panel">${spinPanel}</div></div>
