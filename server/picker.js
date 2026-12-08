@@ -264,6 +264,26 @@ export async function entryCount(db, giveawayId) {
   return Number(row?.n || 0);
 }
 
+/** Display-only rehearsal. Allowed for scripted rounds and for drawings that are not open and have no real entries. */
+export async function testSpinInfo(db, giveaway) {
+  const real = await db.get(
+    "SELECT COUNT(*) AS n FROM giveaway_entries WHERE giveaway_id = ? AND is_dummy = 0",
+    [giveaway.id]
+  );
+  const openToPublic = giveaway.status === "open" && !Number(giveaway.scripted);
+  const allowed = Number(real?.n || 0) === 0 && !openToPublic;
+  const dummies = await db.all(
+    "SELECT name FROM giveaway_entries WHERE giveaway_id = ? AND is_dummy = 1 ORDER BY id",
+    [giveaway.id]
+  );
+  const decoys = String(giveaway.decoys || "").split("\n").map((line) => line.trim()).filter(Boolean);
+  return {
+    allowed,
+    dummies: dummies.map((row) => row.name),
+    reel: [...new Set([...dummies.map((row) => onScreen(row.name)), ...decoys.map((line) => onScreen(line))])].filter(Boolean),
+  };
+}
+
 export async function submitEntry(db, input, { secret, ip }) {
   if (cleanLine(input.company_site, 80)) return { ok: true, silent: true };
   if (!rateOk(ip || "local")) throw new AppError("Too many tries. Wait a few minutes.");

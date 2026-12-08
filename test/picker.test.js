@@ -251,6 +251,14 @@ test("dummy entries fill the roulette and do not count as wins", async (t) => {
   const dummies = await app.db.all("SELECT name, email, is_dummy FROM giveaway_entries WHERE giveaway_id = ?", [special.id]);
   assert.equal(dummies.length, 4);
   assert.ok(dummies.every((row) => row.email.endsWith("@example.test") && Number(row.is_dummy) === 1));
+  const practice = await (await fetch(`${base}/draw/special`, { headers: { cookie } })).text();
+  assert.match(practice, /id="test-hotspot"/);
+  assert.match(practice, /shiftKey/);
+  assert.match(practice, /Maya Nguyen/);
+  assert.match(practice, /id="test-go"/);
+  assert.doesNotMatch(practice, /Not available: this drawing has real entries/);
+  const locked = await (await fetch(`${base}/draw/special`)).text();
+  assert.doesNotMatch(locked, /test-hotspot|test-go/);
   const drawn = await (await fetch(`${base}/draw/special`, { method: "POST", headers: { ...origin, cookie }, body: "" })).text();
   assert.match(drawn, /Alex Rivera/);
   assert.match(drawn, /Maya N\./);
@@ -267,6 +275,13 @@ test("dummy entries fill the roulette and do not count as wins", async (t) => {
   assert.equal(made.status, 303);
   const rehearsal = await app.db.get("SELECT id, slug FROM giveaways WHERE title = ?", ["Rehearsal"]);
   await post("/admin/giveaways/seed-dummies", `id=${rehearsal.id}&count=3`);
+  const draftSpin = await (await fetch(`${base}/draw/${rehearsal.slug}`, { headers: { cookie } })).text();
+  assert.match(draftSpin, /id="test-go"/);
+  await post("/admin/giveaways/open", `id=${rehearsal.id}`);
+  const openSpin = await (await fetch(`${base}/draw/${rehearsal.slug}`, { headers: { cookie } })).text();
+  assert.match(openSpin, /Not available: this drawing has real entries/);
+  assert.doesNotMatch(openSpin, /id="test-go"/);
+  await post("/admin/giveaways/close", `id=${rehearsal.id}`);
   const first = await (await fetch(`${base}/draw/${rehearsal.slug}`, { method: "POST", headers: { ...origin, cookie }, body: "" })).text();
   assert.match(first, /Maya N\.|Jonah P\.|Priya G\./);
   const redraw = await (await fetch(`${base}/draw/${rehearsal.slug}`, { method: "POST", headers: { ...origin, cookie }, body: "redraw=yes" })).text();
@@ -298,6 +313,9 @@ test("dummy entries fill the roulette and do not count as wins", async (t) => {
   const dummy = await app.db.get("SELECT id FROM giveaway_entries WHERE giveaway_id = ? AND is_dummy = 1", [rehearsal.id]);
   await app.db.run("UPDATE giveaway_entries SET email_key = ? WHERE id = ?", ["grace@example.com", dummy.id]);
   await fetch(`${base}/draw/${rehearsal.slug}`, { method: "POST", headers: { ...origin, cookie }, body: "" });
+  const refused = await (await fetch(`${base}/draw/mux-mac-mini`, { headers: { cookie } })).text();
+  assert.match(refused, /Not available: this drawing has real entries/);
+  assert.doesNotMatch(refused, /id="test-go"/);
   const real = await (await fetch(`${base}/draw/mux-mac-mini`, { method: "POST", headers: { ...origin, cookie }, body: "" })).text();
   assert.match(real, /Grace H\./);
   const muxWinner = await app.db.get("SELECT email_key FROM giveaway_winners WHERE giveaway_id = ? AND status = 'winner'", [mux.id]);
