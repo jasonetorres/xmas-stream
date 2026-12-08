@@ -782,7 +782,8 @@ test("an open drawing stays on the public entry page even when the scripted flag
   const draw = await (await fetch(`${base}/draw/${row.slug}`, { headers: { cookie } })).text();
   assert.match(draw, /This drawing isn’t here\. It may have been renamed or deleted\./);
   assert.match(draw, /res\.status === 404/);
-  assert.doesNotMatch(draw, /location\.reload/);
+  assert.equal((draw.match(/location\.reload/g) || []).length, 1);
+  assert.match(draw, /data\.version !== drawVersion/);
   assert.match(draw, /data\.accepting === true/);
   assert.match(draw, /id="count"/);
   const missing = await (await fetch(`${base}/enter/laptop`)).text();
@@ -799,4 +800,53 @@ test("an open drawing stays on the public entry page even when the scripted flag
   assert.doesNotMatch(hidden, /name="name"/);
   assert.match(hidden, /id="empty"/);
   assert.doesNotMatch(hidden, /id="empty" hidden/);
+});
+
+test("the open draw screen follows the drawing chosen in admin", async (t) => {
+  const app = await createApp({
+    SESSION_SECRET: "test-secret-test-secret",
+    ADMIN_CODE: "admin-test-code",
+    SPONSOR_CODE: "sponsor-test-code",
+    SQLITE_PATH: ":memory:",
+  });
+  const server = http.createServer((req, res) => app.handle(req, res));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  t.after(async () => {
+    server.close();
+    await app.close();
+  });
+  const origin = { "content-type": "application/x-www-form-urlencoded", origin: base };
+  const login = await fetch(`${base}/admin/login`, { method: "POST", headers: origin, body: "code=admin-test-code", redirect: "manual" });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const post = (path, body) => fetch(`${base}${path}`, { method: "POST", headers: { ...origin, cookie }, body, redirect: "manual" });
+  const idle = await (await fetch(`${base}/draw`, { headers: { cookie } })).text();
+  assert.match(idle, /Next giveaway coming up/);
+  assert.match(idle, /\/api\/giveaways\/live/);
+  assert.match(idle, /cache: "no-store"/);
+  const waiting = await fetch(`${base}/api/giveaways/live`);
+  assert.match(waiting.headers.get("cache-control"), /no-store/);
+  assert.deepEqual(await waiting.json(), { active: false, version: "draw-live-1" });
+  const desk = await (await fetch(`${base}/admin/giveaways`, { headers: { cookie } })).text();
+  assert.match(desk, /https:\/\/jetdemo-xmas-stream-jetbrain\.unkey\.app\/draw/);
+  assert.match(desk, /Open draw screen/);
+  const first = await post("/admin/giveaways", "title=First+drawing&winners_count=1");
+  const firstSlug = first.headers.get("location").match(/giveaways\/([a-z0-9-]+)/)[1];
+  const firstId = (await app.db.get("SELECT id FROM giveaways WHERE slug = ?", [firstSlug])).id;
+  await post("/admin/giveaways/open", `id=${firstId}`);
+  const liveFirst = await (await fetch(`${base}/api/giveaways/live`)).json();
+  assert.equal(liveFirst.active, true);
+  assert.equal(liveFirst.slug, firstSlug);
+  assert.equal(liveFirst.title, "First drawing");
+  const second = await post("/admin/giveaways", "title=Second+drawing&winners_count=2");
+  const secondSlug = second.headers.get("location").match(/giveaways\/([a-z0-9-]+)/)[1];
+  const secondId = (await app.db.get("SELECT id FROM giveaways WHERE slug = ?", [secondSlug])).id;
+  await post("/admin/giveaways/show", `id=${secondId}`);
+  const liveSecond = await (await fetch(`${base}/api/giveaways/live`)).json();
+  assert.equal(liveSecond.slug, secondSlug);
+  assert.equal(liveSecond.winnersCount, 2);
+  assert.match(liveSecond.entryPath, /\/enter\/second-drawing/);
+  const screen = await (await fetch(`${base}/draw`, { headers: { cookie } })).text();
+  assert.match(screen, /Second drawing/);
+  assert.match(screen, /\/api\/giveaways\/live/);
 });
