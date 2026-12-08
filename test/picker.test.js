@@ -365,7 +365,9 @@ test("practice round takes live entries and still allows the test spin", async (
   });
   assert.match(joined.headers.get("location"), /saved=1/);
   const thanks = await (await fetch(`${base}${joined.headers.get("location")}`)).text();
-  assert.match(thanks, /You’re in\. Good luck\./);
+  assert.match(thanks, /You’re in for Test drawing!/);
+  assert.match(thanks, /href="\/">Watch the stream<\/a> to see if you win/);
+  assert.doesNotMatch(thanks, /name="email"/);
   assert.doesNotMatch(thanks, /Practice round|scripted|dummy/i);
   const entry = await app.db.get("SELECT is_practice FROM giveaway_entries WHERE email = ?", ["ada-practice@example.com"]);
   assert.equal(Number(entry.is_practice), 1);
@@ -631,4 +633,63 @@ test("deleting a drawing removes its entries and winners", async (t) => {
   assert.equal(await app.db.get("SELECT id FROM giveaways WHERE id = ?", [id]), null);
   assert.equal(Number((await app.db.get("SELECT COUNT(*) AS n FROM giveaway_entries WHERE giveaway_id = ?", [id])).n), 0);
   assert.equal(Number((await app.db.get("SELECT COUNT(*) AS n FROM giveaway_winners WHERE giveaway_id = ?", [id])).n), 0);
+});
+
+test("the entry cookie shows a confirmation and blocks another post", async (t) => {
+  const app = await createApp({
+    SESSION_SECRET: "test-secret-test-secret",
+    ADMIN_CODE: "admin-test-code",
+    SPONSOR_CODE: "sponsor-test-code",
+    SQLITE_PATH: ":memory:",
+  });
+  const server = http.createServer((req, res) => app.handle(req, res));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  t.after(async () => {
+    server.close();
+    await app.close();
+  });
+  const jar = new Map();
+  function take(res) {
+    for (const line of res.headers.getSetCookie?.() || []) {
+      const [pair] = line.split(";");
+      const i = pair.indexOf("=");
+      jar.set(pair.slice(0, i), pair.slice(i + 1));
+    }
+  }
+  const cookie = () => [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
+  const form = await (await fetch(`${base}/enter/drawing-1`)).text();
+  const token = /name="form_token" value="([^"]+)"/.exec(form)[1];
+  await wait(MIN_FILL_MS + 200);
+  const joined = await fetch(`${base}/enter/drawing-1`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", origin: base, cookie: cookie() },
+    body: `giveaway=drawing-1&name=Sam Rivera&email=sam-device@example.com&us=yes&adult=yes&form_token=${encodeURIComponent(token)}`,
+    redirect: "manual",
+  });
+  take(joined);
+  const setCookie = joined.headers.get("set-cookie") || "";
+  assert.match(setCookie, /giveaway_device=/);
+  assert.match(setCookie, /HttpOnly/);
+  assert.match(setCookie, /SameSite=Lax/);
+  assert.match(setCookie, /Max-Age=2592000/);
+  const thanks = await (await fetch(`${base}${joined.headers.get("location")}`, { headers: { cookie: cookie() } })).text();
+  assert.match(thanks, /You’re in for Test drawing!/);
+  assert.match(thanks, /Watch the stream/);
+  assert.doesNotMatch(thanks, /name="email"/);
+  const again = await (await fetch(`${base}/enter/drawing-1`, { headers: { cookie: cookie() } })).text();
+  assert.match(again, /You’re already entered/);
+  assert.doesNotMatch(again, /name="email"/);
+  const blocked = await fetch(`${base}/enter/drawing-1`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", origin: base, cookie: cookie() },
+    body: "giveaway=drawing-1&name=Other Person&email=other-device@example.com&us=yes&adult=yes&form_token=bad",
+    redirect: "manual",
+  });
+  assert.match(decodeURIComponent(blocked.headers.get("location")), /already entered/i);
+  const entry = await app.db.get("SELECT id FROM giveaway_entries WHERE email = ?", ["sam-device@example.com"]);
+  await app.db.run("DELETE FROM giveaway_entries WHERE id = ?", [entry.id]);
+  const reopened = await (await fetch(`${base}/enter/drawing-1`, { headers: { cookie: cookie() } })).text();
+  assert.match(reopened, /name="email"/);
+  assert.doesNotMatch(reopened, /You’re already entered/);
 });

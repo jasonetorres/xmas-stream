@@ -111,29 +111,40 @@ function when(iso) {
   }).format(date);
 }
 
-export function renderPickerEnter({ giveaways, selected, message, error, secret }) {
+export function renderPickerEnter({ giveaways, selected, message, error, secret, enteredIds = [], remembered = {}, justSaved = "" }) {
   const openedAt = Date.now();
+  const entered = new Set(enteredIds.map(Number));
   const flash = error ? `<p class="banner">${esc(error)}</p>` : message ? `<p class="banner">${esc(message)}</p>` : "";
   const rules = `<p class="note">No purchase necessary. Open to US residents only. One win per person across the whole stream. You must be 18 or older.</p>`;
   const cards = (giveaways || []).map((giveaway) => {
     const token = formToken(secret, giveaway.id, openedAt);
     const prize = giveaway.prize ? `${giveaway.prize}${giveaway.sponsor ? ` · ${giveaway.sponsor}` : ""}` : "";
-    return `<article class="card" id="${esc(giveaway.slug)}" data-giveaway="${esc(giveaway.slug)}">
-      <h2>${esc(giveaway.title)}</h2>
-      <p data-prize>${esc(prize)}</p>
-      <p class="note" data-count></p>
-      <p class="note" data-names></p>
-      <p class="note" data-winner></p>
-      <form method="post" action="/enter/${esc(giveaway.slug)}">
+    const savedNow = justSaved === giveaway.slug;
+    const already = entered.has(Number(giveaway.id));
+    const done = savedNow
+      ? `<p class="banner">You’re in for ${esc(giveaway.title)}! <a href="/">Watch the stream</a> to see if you win.</p>`
+      : already
+        ? `<p class="banner">You’re already entered.</p>`
+        : "";
+    const form = done ? "" : `<form method="post" action="/enter/${esc(giveaway.slug)}">
         <input type="hidden" name="giveaway" value="${esc(giveaway.slug)}">
         <input type="hidden" name="form_token" value="${esc(token)}">
+        <input type="hidden" name="device_entry" data-device-entry="${giveaway.id}" value="">
         <label>Name<input name="name" required maxlength="60" autocomplete="name"></label>
         <label>Email<input name="email" type="email" required maxlength="200" autocomplete="email"></label>
         <label class="prize"><input type="checkbox" name="us" value="yes" required><span>I live in the United States</span></label>
         <label class="prize"><input type="checkbox" name="adult" value="yes" required><span>I am 18 or older</span></label>
         <label class="hp">Company<input name="company_site" tabindex="-1" autocomplete="off"></label>
         <button class="btn" type="submit">Enter</button>
-      </form>
+      </form>`;
+    return `<article class="card" id="${esc(giveaway.slug)}" data-giveaway="${esc(giveaway.slug)}">
+      <h2>${esc(giveaway.title)}</h2>
+      <p data-prize>${esc(prize)}</p>
+      <p class="note" data-count></p>
+      <p class="note" data-names></p>
+      <p class="note" data-winner></p>
+      ${done}
+      ${form}
     </article>`;
   }).join("");
   const body = `<div class="wrap"><p class="note">Friday, December 18, 2026 · 2:00–8:00 PM ET</p><h1>Enter the drawing</h1>
@@ -145,6 +156,17 @@ export function renderPickerEnter({ giveaways, selected, message, error, secret 
     <p class="note"><a href="/rules">Official rules</a></p></div>
     <script>
       const selected = ${JSON.stringify(selected || "")};
+      try {
+        const key = "giveaway-entered";
+        const map = JSON.parse(localStorage.getItem(key) || "{}");
+        const known = ${JSON.stringify(remembered)};
+        Object.keys(known).forEach(function (id) { map[id] = known[id]; });
+        localStorage.setItem(key, JSON.stringify(map));
+        document.querySelectorAll("[data-device-entry]").forEach(function (input) {
+          const id = input.getAttribute("data-device-entry");
+          if (map[id]) input.value = String(map[id]);
+        });
+      } catch (e) {}
       async function pull(){
         try {
           const res = await fetch("/api/giveaways/board?t=" + Date.now(), { cache: "no-store" });

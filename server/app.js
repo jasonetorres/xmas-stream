@@ -49,9 +49,13 @@ import {
   entrantRows,
   entriesCsv,
   entryCount,
+  deviceCookie,
+  entryStillThere,
   giveawayBoard,
   giveawayBySlug,
   giveawaySnapshot,
+  liveDeviceEntries,
+  signDeviceEntries,
   listEntries,
   listGiveaways,
   openGiveaways,
@@ -388,12 +392,16 @@ async function routeShow(req, res, url, db, config) {
     const open = await openGiveaways(db);
     const selected = enterOne ? enterOne[1] : "";
     const visible = selected ? open.filter((giveaway) => giveaway.slug === selected) : open;
+    const remembered = await liveDeviceEntries(db, config.sessionSecret, readCookie(req, "giveaway_device"));
     html(res, 200, renderPickerEnter({
       giveaways: visible.length || !selected ? visible : [],
       selected,
-      message: url.searchParams.get("saved") ? "You’re in. Good luck." : "",
+      message: "",
       error: url.searchParams.get("error") || "",
       secret: config.sessionSecret,
+      enteredIds: Object.keys(remembered).map(Number),
+      remembered,
+      justSaved: url.searchParams.get("saved") ? selected : "",
     }));
     return true;
   }
@@ -611,7 +619,17 @@ async function postPickerEnter(req, res, db, config, slug) {
   if (!fields.giveaway && slug) fields.giveaway = slug;
   if (!fields.giveaway) return postEnter(req, res, db, config, fields, ip);
   try {
+    const giveaway = await giveawayBySlug(db, fields.giveaway);
+    const remembered = await liveDeviceEntries(db, config.sessionSecret, readCookie(req, "giveaway_device"));
+    const hinted = remembered[String(giveaway?.id)] || fields.device_entry;
+    if (giveaway && await entryStillThere(db, giveaway.id, hinted)) {
+      return redirect(res, `/enter/${encodeURIComponent(fields.giveaway)}?error=` + encodeURIComponent("You’re already entered in this drawing."));
+    }
     const saved = await submitEntry(db, fields, { secret: config.sessionSecret, ip });
+    if (!saved.silent && saved.entryId) {
+      const next = { ...remembered, [saved.giveawayId]: saved.entryId };
+      res.setHeader("Set-Cookie", deviceCookie(signDeviceEntries(config.sessionSecret, next), { secure: isHttps(req) }));
+    }
     return redirect(res, `/enter/${saved.slug || fields.giveaway}?saved=1`);
   } catch (err) {
     if (err instanceof AppError) return redirect(res, `/enter/${encodeURIComponent(fields.giveaway)}?error=` + encodeURIComponent(err.message));
