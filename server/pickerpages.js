@@ -39,7 +39,14 @@ label.prize > span { display:flex; flex-direction:column; align-items:flex-start
 .badge.open { background:#e7f6df; }
 .badge.drawn { background:#fbd475; }
 .kind { color:var(--muted); font-size:.82rem; }
-.pick { display:grid; grid-template-columns:minmax(0,1.6fr) auto auto auto auto; gap:10px 14px; align-items:center; color:inherit; text-decoration:none; }
+.pick { display:grid; grid-template-columns:minmax(0,1.6fr) auto auto auto auto auto; gap:10px 14px; align-items:center; }
+.pick-link { display:contents; color:inherit; text-decoration:none; }
+.pick form { margin:0; }
+.pick .btn { margin-top:0; }
+.head-row { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.head-row h1 { margin:0; }
+.head-row form { margin:0; }
+.head-row .btn { margin-top:0; }
 .pick strong { font-size:1.05rem; }
 .step { margin-top:18px; }
 .step h2 { margin:0 0 4px; font-size:1.2rem; }
@@ -374,14 +381,23 @@ function toast(flash) {
   return "";
 }
 
+function deleteControl(giveaway, count) {
+  const n = Number(count) || 0;
+  const message = `Delete '${giveaway.title}' and its ${n} entries? This can't be undone.`;
+  return `<form method="post" action="/admin/giveaways/delete" data-confirm="${esc(message)}" onsubmit="return confirm(this.dataset.confirm)"><input type="hidden" name="id" value="${giveaway.id}"><input type="hidden" name="confirm" value="yes"><button class="btn ghost" type="submit">Delete</button></form>`;
+}
+
 export function renderGiveawayAdmin({ giveaways, flash }) {
-  const rows = (giveaways || []).map((giveaway) => `<a class="card pick" href="/admin/giveaways/${esc(giveaway.slug)}" data-slug="${esc(giveaway.slug)}">
-      <strong data-title>${esc(giveaway.title)}</strong>
-      ${statusBadge(giveaway.status)}
-      ${kindNote(giveaway)}
-      <span data-count>${Number(giveaway.count) || 0} ${Number(giveaway.count) === 1 ? "entry" : "entries"}</span>
-      <span data-winner>${esc(winnerSummary(giveaway))}</span>
-    </a>`).join("");
+  const rows = (giveaways || []).map((giveaway) => `<article class="card pick" data-slug="${esc(giveaway.slug)}">
+      <a class="pick-link" href="/admin/giveaways/${esc(giveaway.slug)}">
+        <strong data-title>${esc(giveaway.title)}</strong>
+        ${statusBadge(giveaway.status)}
+        ${kindNote(giveaway)}
+        <span data-count>${Number(giveaway.count) || 0} ${Number(giveaway.count) === 1 ? "entry" : "entries"}</span>
+        <span data-winner>${esc(winnerSummary(giveaway))}</span>
+      </a>
+      ${deleteControl(giveaway, giveaway.count)}
+    </article>`).join("");
   const body = `<div class="wrap"><p><a href="/admin">Back to the desk</a></p><h1>Giveaways</h1>
     ${toast(flash)}
     <article class="card"><h2>New giveaway</h2>
@@ -439,7 +455,7 @@ export function renderGiveawayDetail({ giveaway, entries, flash, qr, entryUrl })
   const body = `<div class="wrap"><p><a href="/admin/giveaways">All giveaways</a></p>
     ${toast(flash)}
     <p class="row">${statusBadge(giveaway.status, "status-badge")} ${kindNote(giveaway)}</p>
-    <h1 id="admin-title">${esc(giveaway.title)}</h1>
+    <div class="head-row"><h1 id="admin-title">${esc(giveaway.title)}</h1>${deleteControl(giveaway, entries.length)}</div>
     <p class="note"><span id="admin-count">${entries.length} ${entries.length === 1 ? "entry" : "entries"}</span> · <span id="admin-winner">${esc(winnerSummary(giveaway))}</span></p>
     <section class="step">
       <h2>1. Edit the title</h2>
@@ -505,7 +521,6 @@ export function renderGiveawayDetail({ giveaway, entries, flash, qr, entryUrl })
       <p class="row"><a class="btn ghost" href="/admin/giveaways/${esc(giveaway.slug)}.csv">CSV</a> <a class="btn ghost" href="/admin/giveaways.csv">All emails CSV</a></p>
       <h3>Entries</h3>
       ${rows ? `<table><thead><tr><th>Name</th><th>Email</th><th>Entered</th><th></th><th></th></tr></thead><tbody>${rows}</tbody></table>` : `<p class="note">No entries yet.</p>`}
-      <form method="post" action="/admin/giveaways/delete"><input type="hidden" name="id" value="${giveaway.id}"><input type="hidden" name="confirm" value="yes"><button class="btn ghost" type="submit">Delete giveaway</button></form>
     </details>
     </div>
     <script>
