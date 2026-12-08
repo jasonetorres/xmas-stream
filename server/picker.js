@@ -86,6 +86,68 @@ export function formToken(secret, giveawayId, openedAt) {
   return `${payload}.${mac}`;
 }
 
+const DEVICE_MAX_AGE = 30 * 24 * 60 * 60;
+
+export function signDeviceEntries(secret, entries) {
+  const payload = {
+    v: 1,
+    kind: "entries",
+    exp: Math.floor(Date.now() / 1000) + DEVICE_MAX_AGE,
+    entries,
+  };
+  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  const sig = crypto.createHmac("sha256", secret).update(body).digest("base64url");
+  return `${body}.${sig}`;
+}
+
+export function readDeviceEntries(secret, token) {
+  if (!token || !token.includes(".")) return {};
+  const [body, sig] = String(token).split(".");
+  const expected = crypto.createHmac("sha256", secret).update(body).digest("base64url");
+  const left = Buffer.from(sig);
+  const right = Buffer.from(expected);
+  if (left.length !== right.length || !crypto.timingSafeEqual(left, right)) return {};
+  let payload;
+  try {
+    payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+  } catch {
+    return {};
+  }
+  if (!payload || payload.kind !== "entries" || !payload.exp || payload.exp * 1000 < Date.now()) return {};
+  const entries = {};
+  for (const [giveawayId, entryId] of Object.entries(payload.entries || {})) {
+    const id = Number(entryId);
+    if (/^\d+$/.test(giveawayId) && Number.isFinite(id) && id > 0) entries[giveawayId] = id;
+  }
+  return entries;
+}
+
+export function deviceCookie(token, { secure }) {
+  const parts = [`giveaway_device=${encodeURIComponent(token)}`, "HttpOnly", "SameSite=Lax", "Path=/", `Max-Age=${DEVICE_MAX_AGE}`];
+  if (secure) parts.push("Secure");
+  return parts.join("; ");
+}
+
+export async function liveDeviceEntries(db, secret, token) {
+  const raw = readDeviceEntries(secret, token);
+  const live = {};
+  for (const [giveawayId, entryId] of Object.entries(raw)) {
+    const row = await db.get(
+      "SELECT id FROM giveaway_entries WHERE id = ? AND giveaway_id = ?",
+      [entryId, Number(giveawayId)]
+    );
+    if (row) live[giveawayId] = entryId;
+  }
+  return live;
+}
+
+export async function entryStillThere(db, giveawayId, entryId) {
+  const id = Number(entryId);
+  if (!Number.isFinite(id) || id <= 0) return false;
+  const row = await db.get("SELECT id FROM giveaway_entries WHERE id = ? AND giveaway_id = ?", [id, giveawayId]);
+  return Boolean(row);
+}
+
 export function readFormToken(secret, token) {
   const parts = String(token || "").split(".");
   if (parts.length !== 3) return null;
@@ -479,18 +541,18 @@ export async function submitEntry(db, input, { secret, ip }) {
   );
   const flagged = Number(prior?.n || 0) + 1 > 3 ? 1 : 0;
   try {
-    await db.get(
+    const row = await db.get(
       `INSERT INTO giveaway_entries (giveaway_id, name, email, email_key, ip_hash, flagged, is_dummy, is_practice, created_at)
        VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?) RETURNING id`,
       [giveaway.id, name, email, key, hash, flagged, giveawayKind(giveaway) === "practice" ? 1 : 0, new Date().toISOString()]
     );
+    return { ok: true, silent: false, slug: giveaway.slug, entryId: Number(row.id), giveawayId: Number(giveaway.id) };
   } catch (err) {
     if (/UNIQUE|duplicate key/i.test(String(err?.message || ""))) {
       throw new AppError("You’re already entered in this drawing.");
     }
     throw err;
   }
-  return { ok: true, silent: false, slug: giveaway.slug, practice: giveawayKind(giveaway) === "practice" };
 }
 
 async function wonKeys(db) {
