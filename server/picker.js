@@ -236,13 +236,20 @@ async function ensurePracticeColumns(db) {
   } catch (err) {
     if (!/duplicate column|already exists/i.test(String(err?.message || ""))) throw err;
   }
-  await db.run("UPDATE giveaways SET kind = 'scripted' WHERE scripted = 1 AND kind = 'normal'");
+  await db.run("UPDATE giveaways SET kind = 'scripted' WHERE scripted = 1 AND (kind IS NULL OR kind = '')");
+  await db.run("UPDATE giveaways SET scripted = 0 WHERE kind IN ('normal', 'practice') AND scripted != 0");
+  await db.run("UPDATE giveaways SET scripted = 1 WHERE kind = 'scripted' AND scripted != 1");
 }
 
 export function giveawayKind(row) {
   const kind = String(row?.kind || "").toLowerCase();
   if (kind === "scripted" || kind === "practice" || kind === "normal") return kind;
   return Number(row?.scripted) ? "scripted" : "normal";
+}
+
+/** Public entry follows the type admin shows, not the legacy scripted flag. */
+export function acceptsPublicEntries(giveaway) {
+  return Boolean(giveaway) && giveaway.status === "open" && giveawayKind(giveaway) !== "scripted";
 }
 
 function kindFrom(input) {
@@ -332,7 +339,8 @@ export async function listGiveaways(db) {
 }
 
 export async function openGiveaways(db) {
-  return db.all("SELECT * FROM giveaways WHERE status = 'open' AND scripted = 0 ORDER BY id");
+  const rows = await db.all("SELECT * FROM giveaways WHERE status = 'open' ORDER BY id");
+  return rows.filter((row) => giveawayKind(row) !== "scripted");
 }
 
 export async function giveawayBySlug(db, slug) {
@@ -481,6 +489,7 @@ export async function giveawaySnapshot(db, slug) {
     winner: current?.name || "",
     winners: active.map((row) => row.name),
     winnersCount: Number(giveaway.winners_count) || 1,
+    accepting: acceptsPublicEntries(giveaway),
   };
 }
 

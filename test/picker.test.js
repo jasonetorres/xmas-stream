@@ -730,3 +730,60 @@ test("draw screens show the linked sponsor logo", async (t) => {
   assert.match(torc, /src="\/logos\/randstad\.png"/);
   assert.match(torc, /alt="Randstad powered by Torc"/);
 });
+
+test("an open drawing stays on the public entry page even when the scripted flag is stale", async (t) => {
+  const app = await createApp({
+    SESSION_SECRET: "test-secret-test-secret",
+    ADMIN_CODE: "admin-test-code",
+    SPONSOR_CODE: "sponsor-test-code",
+    SQLITE_PATH: ":memory:",
+  });
+  const server = http.createServer((req, res) => app.handle(req, res));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  t.after(async () => {
+    server.close();
+    await app.close();
+  });
+  const origin = { "content-type": "application/x-www-form-urlencoded", origin: base };
+  const login = await fetch(`${base}/admin/login`, { method: "POST", headers: origin, body: "code=admin-test-code", redirect: "manual" });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const created = await fetch(`${base}/admin/giveaways`, {
+    method: "POST",
+    headers: { ...origin, cookie },
+    body: "title=Live+test&sponsor_slug=mux&prize=Mug&winners_count=1",
+    redirect: "manual",
+  });
+  assert.equal(created.status, 303);
+  const row = await app.db.get("SELECT id, slug FROM giveaways WHERE title = ?", ["Live test"]);
+  await app.db.run("UPDATE giveaways SET status = 'open', scripted = 1, kind = 'normal' WHERE id = ?", [row.id]);
+  const page = await (await fetch(`${base}/enter/${row.slug}`)).text();
+  assert.match(page, /name="name"/);
+  assert.match(page, /Live test/);
+  assert.match(page, /id="empty" hidden/);
+  const board = await (await fetch(`${base}/api/giveaways/board`)).json();
+  assert.equal(board.giveaways.some((item) => item.slug === row.slug && item.status === "open" && item.accepting === true), true);
+  const state = await (await fetch(`${base}/api/giveaways/${row.slug}/state`)).json();
+  assert.equal(state.status, "open");
+  assert.equal(state.accepting, true);
+  assert.equal(state.count, 0);
+  const draw = await (await fetch(`${base}/draw/${row.slug}`, { headers: { cookie } })).text();
+  assert.match(draw, /This drawing isn’t here\. It may have been renamed or deleted\./);
+  assert.match(draw, /res\.status === 404/);
+  assert.match(draw, /data\.status === "open"/);
+  assert.match(draw, /id="count"/);
+  const missing = await (await fetch(`${base}/enter/laptop`)).text();
+  assert.match(missing, /<p class="card" id="missing" ><b>That drawing isn’t here\.<\/b><\/p>/);
+  assert.match(missing, /id="empty" hidden/);
+  await app.db.run("UPDATE giveaways SET slug = 'live-test-renamed' WHERE id = ?", [row.id]);
+  const gone = await fetch(`${base}/api/giveaways/${row.slug}/state`);
+  assert.equal(gone.status, 404);
+  const body = await gone.json();
+  assert.match(body.error, /isn’t here/);
+  const scripted = await app.db.get("SELECT id FROM giveaways WHERE slug = ?", ["drawing-2"]);
+  await app.db.run("UPDATE giveaways SET status = 'open' WHERE id = ?", [scripted.id]);
+  const hidden = await (await fetch(`${base}/enter/drawing-2`)).text();
+  assert.doesNotMatch(hidden, /name="name"/);
+  assert.match(hidden, /id="empty"/);
+  assert.doesNotMatch(hidden, /id="empty" hidden/);
+});
