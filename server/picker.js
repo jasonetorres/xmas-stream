@@ -50,7 +50,8 @@ const SEED = [
   { slug: "coderabbit-keyboard", title: "Work Louder keyboard from CodeRabbit", sponsor: "CodeRabbit", prize: "Work Louder keyboard", winners_count: 1 },
   { slug: "torc-amazon", title: "$100 Amazon gift cards from Torc", sponsor: "Torc", prize: "Two $100 Amazon gift cards", winners_count: 2 },
   { slug: "renderatl-ticket", title: "All-access RenderATL ticket", sponsor: "RenderATL", prize: "All-access RenderATL ticket", winners_count: 1 },
-  { slug: "special", title: "Special giveaway", sponsor: "", prize: "", winners_count: 1, scripted: 1 },
+  { slug: "special", title: "Special giveaway", sponsor: "", prize: "", winners_count: 1, scripted: 1, kind: "scripted" },
+  { slug: "practice-round", title: "Practice round", sponsor: "", prize: "", winners_count: 1, kind: "practice", status: "open" },
 ];
 
 const hits = new Map();
@@ -138,16 +139,45 @@ export async function ensureDummyColumn(db) {
   }
 }
 
+async function ensurePracticeColumns(db) {
+  try {
+    await db.run("ALTER TABLE giveaways ADD COLUMN kind TEXT NOT NULL DEFAULT 'normal'");
+  } catch (err) {
+    if (!/duplicate column|already exists/i.test(String(err?.message || ""))) throw err;
+  }
+  try {
+    await db.run("ALTER TABLE giveaway_entries ADD COLUMN is_practice INTEGER NOT NULL DEFAULT 0");
+  } catch (err) {
+    if (!/duplicate column|already exists/i.test(String(err?.message || ""))) throw err;
+  }
+  await db.run("UPDATE giveaways SET kind = 'scripted' WHERE scripted = 1 AND kind = 'normal'");
+}
+
+export function giveawayKind(row) {
+  const kind = String(row?.kind || "").toLowerCase();
+  if (kind === "scripted" || kind === "practice" || kind === "normal") return kind;
+  return Number(row?.scripted) ? "scripted" : "normal";
+}
+
+function kindFrom(input) {
+  const kind = String(input.kind || "").toLowerCase();
+  if (kind === "scripted" || kind === "practice" || kind === "normal") return kind;
+  if (input.scripted === "yes" || input.scripted === "on") return "scripted";
+  return "normal";
+}
+
 export async function seedGiveaways(db) {
   await ensureDummyColumn(db);
+  await ensurePracticeColumns(db);
   const now = new Date().toISOString();
   for (const item of SEED) {
     const existing = await db.get("SELECT id FROM giveaways WHERE slug = ?", [item.slug]);
     if (existing) continue;
+    const kind = item.kind || (item.scripted ? "scripted" : "normal");
     await db.run(
-      `INSERT INTO giveaways (slug, title, sponsor, prize, winners_count, status, scripted, preset_name, preset_email, decoys, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, 'draft', ?, '', '', '', ?, ?)`,
-      [item.slug, item.title, item.sponsor, item.prize, item.winners_count, item.scripted ? 1 : 0, now, now]
+      `INSERT INTO giveaways (slug, title, sponsor, prize, winners_count, status, scripted, kind, preset_name, preset_email, decoys, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', '', '', ?, ?)`,
+      [item.slug, item.title, item.sponsor, item.prize, item.winners_count, item.status || "draft", kind === "scripted" ? 1 : 0, kind, now, now]
     );
   }
 }
@@ -182,15 +212,16 @@ export async function createGiveaway(db, input) {
   const slug = await uniqueSlug(db, title);
   const winners = clampWinners(input.winners_count);
   const row = await db.get(
-    `INSERT INTO giveaways (slug, title, sponsor, prize, winners_count, status, scripted, preset_name, preset_email, decoys, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?) RETURNING id`,
+    `INSERT INTO giveaways (slug, title, sponsor, prize, winners_count, status, scripted, kind, preset_name, preset_email, decoys, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
     [
       slug,
       title,
       cleanLine(input.sponsor, 80),
       cleanLine(input.prize, 200),
       winners,
-      input.scripted === "yes" || input.scripted === "on" ? 1 : 0,
+      kindFrom(input) === "scripted" ? 1 : 0,
+      kindFrom(input),
       cleanLine(input.preset_name, 80),
       cleanLine(input.preset_email, 200).toLowerCase(),
       cleanBlock(input.decoys),
@@ -218,13 +249,14 @@ export async function updateGiveaway(db, input) {
   const title = cleanLine(input.title, 120);
   if (title.length < 2) throw new AppError("Add a title.");
   await db.run(
-    `UPDATE giveaways SET title = ?, sponsor = ?, prize = ?, winners_count = ?, scripted = ?, preset_name = ?, preset_email = ?, decoys = ?, updated_at = ? WHERE id = ?`,
+    `UPDATE giveaways SET title = ?, sponsor = ?, prize = ?, winners_count = ?, scripted = ?, kind = ?, preset_name = ?, preset_email = ?, decoys = ?, updated_at = ? WHERE id = ?`,
     [
       title,
       cleanLine(input.sponsor, 80),
       cleanLine(input.prize, 200),
       clampWinners(input.winners_count),
-      input.scripted === "yes" || input.scripted === "on" ? 1 : 0,
+      kindFrom(input) === "scripted" ? 1 : 0,
+      kindFrom(input),
       cleanLine(input.preset_name, 80),
       cleanLine(input.preset_email, 200).toLowerCase(),
       cleanBlock(input.decoys),
@@ -264,24 +296,41 @@ export async function entryCount(db, giveawayId) {
   return Number(row?.n || 0);
 }
 
-/** Display-only rehearsal. Allowed for scripted rounds and for drawings that are not open and have no real entries. */
+/** Hidden rehearsal. Practice rounds stay available with live entries. Prize drawings do not. */
 export async function testSpinInfo(db, giveaway) {
+  const kind = giveawayKind(giveaway);
   const real = await db.get(
     "SELECT COUNT(*) AS n FROM giveaway_entries WHERE giveaway_id = ? AND is_dummy = 0",
     [giveaway.id]
   );
-  const openToPublic = giveaway.status === "open" && !Number(giveaway.scripted);
-  const allowed = Number(real?.n || 0) === 0 && !openToPublic;
-  const dummies = await db.all(
-    "SELECT name FROM giveaway_entries WHERE giveaway_id = ? AND is_dummy = 1 ORDER BY id",
+  const openToPublic = giveaway.status === "open" && kind === "normal";
+  const allowed = kind === "scripted" || kind === "practice" || (Number(real?.n || 0) === 0 && !openToPublic);
+  const rows = await db.all(
+    "SELECT name, is_dummy FROM giveaway_entries WHERE giveaway_id = ? ORDER BY id",
     [giveaway.id]
   );
   const decoys = String(giveaway.decoys || "").split("\n").map((line) => line.trim()).filter(Boolean);
+  const picks = rows.filter((row) => (kind === "practice" ? !Number(row.is_dummy) : Number(row.is_dummy))).map((row) => row.name);
   return {
     allowed,
-    dummies: dummies.map((row) => row.name),
-    reel: [...new Set([...dummies.map((row) => onScreen(row.name)), ...decoys.map((line) => onScreen(line))])].filter(Boolean),
+    record: kind === "practice" && allowed,
+    dummies: picks,
+    reel: [...new Set([...rows.map((row) => onScreen(row.name)), ...decoys.map((line) => onScreen(line))])].filter(Boolean),
   };
+}
+
+export async function recordPracticeSpin(db, slug, name) {
+  const giveaway = await giveawayBySlug(db, slug);
+  if (!giveaway || giveawayKind(giveaway) !== "practice") throw new AppError("That drawing isn’t a practice round.");
+  const shown = cleanLine(name, 80);
+  if (shown.length < 2) throw new AppError("Type a name to land on.");
+  await db.run("DELETE FROM giveaway_winners WHERE giveaway_id = ? AND status = 'practice'", [giveaway.id]);
+  await db.run(
+    `INSERT INTO giveaway_winners (giveaway_id, entry_id, name, email, email_key, status, drawn_at)
+     VALUES (?, NULL, ?, '', '', 'practice', ?)`,
+    [giveaway.id, shown, new Date().toISOString()]
+  );
+  return { winner: shown };
 }
 
 export async function submitEntry(db, input, { secret, ip }) {
@@ -289,7 +338,7 @@ export async function submitEntry(db, input, { secret, ip }) {
   if (!rateOk(ip || "local")) throw new AppError("Too many tries. Wait a few minutes.");
   const slug = cleanLine(input.giveaway, 60);
   const giveaway = await giveawayBySlug(db, slug);
-  if (!giveaway || giveaway.status !== "open" || Number(giveaway.scripted)) {
+  if (!giveaway || giveaway.status !== "open" || giveawayKind(giveaway) === "scripted") {
     throw new AppError("That drawing isn’t open.");
   }
   const name = cleanLine(input.name, 60);
@@ -319,9 +368,9 @@ export async function submitEntry(db, input, { secret, ip }) {
   const flagged = Number(prior?.n || 0) + 1 > 3 ? 1 : 0;
   try {
     await db.get(
-      `INSERT INTO giveaway_entries (giveaway_id, name, email, email_key, ip_hash, flagged, is_dummy, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 0, ?) RETURNING id`,
-      [giveaway.id, name, email, key, hash, flagged, new Date().toISOString()]
+      `INSERT INTO giveaway_entries (giveaway_id, name, email, email_key, ip_hash, flagged, is_dummy, is_practice, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?) RETURNING id`,
+      [giveaway.id, name, email, key, hash, flagged, giveawayKind(giveaway) === "practice" ? 1 : 0, new Date().toISOString()]
     );
   } catch (err) {
     if (/UNIQUE|duplicate key/i.test(String(err?.message || ""))) {
@@ -329,14 +378,15 @@ export async function submitEntry(db, input, { secret, ip }) {
     }
     throw err;
   }
-  return { ok: true, silent: false, slug: giveaway.slug };
+  return { ok: true, silent: false, slug: giveaway.slug, practice: giveawayKind(giveaway) === "practice" };
 }
 
 async function wonKeys(db) {
   const rows = await db.all(
     `SELECT w.email_key FROM giveaway_winners w
+     JOIN giveaways g ON g.id = w.giveaway_id
      LEFT JOIN giveaway_entries e ON e.id = w.entry_id
-     WHERE w.status = 'winner' AND w.email_key != '' AND (e.id IS NULL OR e.is_dummy = 0)`
+     WHERE w.status = 'winner' AND w.email_key != '' AND g.kind != 'practice' AND (e.id IS NULL OR e.is_dummy = 0)`
   );
   return new Set(rows.map((row) => row.email_key));
 }
@@ -366,7 +416,7 @@ export async function drawPicker(db, slug, { redraw = false } = {}) {
   const taken = await activeWinnerCount(db, giveaway.id);
   if (!redraw && taken >= Number(giveaway.winners_count)) throw new AppError("Every winner for this drawing is already picked.");
   const now = new Date().toISOString();
-  if (Number(giveaway.scripted)) {
+  if (giveawayKind(giveaway) === "scripted") {
     const preset = cleanLine(giveaway.preset_name, 80);
     if (!preset) throw new AppError("Type the preset winner before you draw a scripted round.");
     await db.run(
@@ -379,9 +429,10 @@ export async function drawPicker(db, slug, { redraw = false } = {}) {
     }
     return { giveaway, winner: preset, decoys: await scriptedReel(db, giveaway, preset) };
   }
-  const blocked = await wonKeys(db);
+  const practice = giveawayKind(giveaway) === "practice";
+  const blocked = practice ? new Set() : await wonKeys(db);
   const entries = await listEntries(db, giveaway.id);
-  const eligible = entries.filter((entry) => entry.email_key !== skipKey && (Number(entry.is_dummy) || !blocked.has(entry.email_key)));
+  const eligible = entries.filter((entry) => entry.email_key !== skipKey && (practice || Number(entry.is_dummy) || !blocked.has(entry.email_key)));
   if (!eligible.length) throw new AppError("Nobody eligible is left for this drawing.");
   const pick = eligible[crypto.randomInt(eligible.length)];
   const shown = onScreen(pick.name);
@@ -390,7 +441,7 @@ export async function drawPicker(db, slug, { redraw = false } = {}) {
      VALUES (?, ?, ?, ?, ?, 'winner', ?)`,
     [giveaway.id, pick.id, shown, pick.email, pick.email_key, now]
   );
-  if (taken + 1 >= Number(giveaway.winners_count)) {
+  if (!practice && taken + 1 >= Number(giveaway.winners_count)) {
     await db.run("UPDATE giveaways SET status = 'drawn', updated_at = ? WHERE id = ?", [now, giveaway.id]);
   }
   const others = entries.filter((entry) => entry.id !== pick.id).map((entry) => onScreen(entry.name));
@@ -433,8 +484,8 @@ export async function seedDummyEntries(db, id, count) {
     if (used.has(key)) continue;
     used.add(key);
     await db.run(
-      `INSERT INTO giveaway_entries (giveaway_id, name, email, email_key, ip_hash, flagged, is_dummy, created_at)
-       VALUES (?, ?, ?, ?, '', 0, 1, ?)`,
+      `INSERT INTO giveaway_entries (giveaway_id, name, email, email_key, ip_hash, flagged, is_dummy, is_practice, created_at)
+       VALUES (?, ?, ?, ?, '', 0, 1, 0, ?)`,
       [id, `${first} ${last}`, email, key, now]
     );
     made += 1;
@@ -459,26 +510,27 @@ export async function resetDraw(db, id) {
 
 export async function entrantRows(db, slug) {
   const dummy = "AND giveaway_entries.is_dummy = 0";
+  const order = "ORDER BY giveaway_entries.is_practice, giveaway_entries.id";
   if (!slug) {
     return db.all(
-      `SELECT giveaways.title AS giveaway, giveaway_entries.name, giveaway_entries.email, giveaway_entries.created_at, giveaway_entries.flagged
+      `SELECT giveaways.title AS giveaway, giveaway_entries.name, giveaway_entries.email, giveaway_entries.created_at, giveaway_entries.flagged, giveaway_entries.is_practice
        FROM giveaway_entries JOIN giveaways ON giveaways.id = giveaway_entries.giveaway_id
        WHERE giveaway_entries.is_dummy = 0
-       ORDER BY giveaway_entries.id`
+       ${order}`
     );
   }
   return db.all(
-    `SELECT giveaways.title AS giveaway, giveaway_entries.name, giveaway_entries.email, giveaway_entries.created_at, giveaway_entries.flagged
+    `SELECT giveaways.title AS giveaway, giveaway_entries.name, giveaway_entries.email, giveaway_entries.created_at, giveaway_entries.flagged, giveaway_entries.is_practice
      FROM giveaway_entries JOIN giveaways ON giveaways.id = giveaway_entries.giveaway_id
-     WHERE giveaways.slug = ? ${dummy} ORDER BY giveaway_entries.id`,
+     WHERE giveaways.slug = ? ${dummy} ${order}`,
     [slug]
   );
 }
 
 export function entriesCsv(rows) {
-  const lines = ["giveaway,name,email,entered_at,flagged"];
+  const lines = ["giveaway,name,email,entered_at,flagged,practice"];
   for (const row of rows) {
-    lines.push([row.giveaway, row.name, row.email, row.created_at, Number(row.flagged) ? "yes" : "no"].map(csvCell).join(","));
+    lines.push([row.giveaway, row.name, row.email, row.created_at, Number(row.flagged) ? "yes" : "no", Number(row.is_practice) ? "yes" : "no"].map(csvCell).join(","));
   }
   return `${lines.join("\r\n")}\r\n`;
 }

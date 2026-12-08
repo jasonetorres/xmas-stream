@@ -26,6 +26,10 @@ test("giveaway name picker guardrails, draw, and scripted rounds", async (t) => 
   assert.equal(seeded.status, "draft");
   assert.equal(Number(seeded.scripted), 1);
   assert.equal(seeded.title, "Special giveaway");
+  const practiceRound = await app.db.get("SELECT title, status, kind FROM giveaways WHERE slug = ?", ["practice-round"]);
+  assert.equal(practiceRound.title, "Practice round");
+  assert.equal(practiceRound.status, "open");
+  assert.equal(practiceRound.kind, "practice");
   const mux = await app.db.get("SELECT winners_count, prize, status FROM giveaways WHERE slug = ?", ["mux-mac-mini"]);
   assert.equal(mux.prize, "Apple Mac mini (M6)");
   assert.equal(Number(mux.winners_count), 1);
@@ -320,4 +324,74 @@ test("dummy entries fill the roulette and do not count as wins", async (t) => {
   assert.match(real, /Grace H\./);
   const muxWinner = await app.db.get("SELECT email_key FROM giveaway_winners WHERE giveaway_id = ? AND status = 'winner'", [mux.id]);
   assert.equal(muxWinner.email_key, "grace@example.com");
+});
+
+test("practice round takes live entries and still allows the test spin", async (t) => {
+  const app = await createApp({
+    SESSION_SECRET: "test-secret-test-secret",
+    ADMIN_CODE: "admin-test-code",
+    SPONSOR_CODE: "sponsor-test-code",
+    SQLITE_PATH: ":memory:",
+  });
+  const server = http.createServer((req, res) => app.handle(req, res));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  t.after(async () => {
+    server.close();
+    await app.close();
+  });
+  const origin = { "content-type": "application/x-www-form-urlencoded", origin: base };
+  const login = await fetch(`${base}/admin/login`, { method: "POST", headers: origin, body: "code=admin-test-code", redirect: "manual" });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+
+  const page = await (await fetch(`${base}/enter/practice-round`)).text();
+  assert.match(page, /Practice round, no prize/);
+  assert.match(page, /name="giveaway" value="practice-round"/);
+  const token = /name="form_token" value="([^"]+)"/.exec(page)[1];
+  await wait(MIN_FILL_MS + 200);
+  const joined = await fetch(`${base}/enter/practice-round`, {
+    method: "POST",
+    headers: { ...origin, "x-forwarded-for": "203.0.113.90" },
+    body: `giveaway=practice-round&name=Ada Lovelace&email=ada-practice@example.com&us=yes&adult=yes&form_token=${encodeURIComponent(token)}`,
+    redirect: "manual",
+  });
+  assert.match(joined.headers.get("location"), /saved=practice/);
+  const thanks = await (await fetch(`${base}${joined.headers.get("location")}`)).text();
+  assert.match(thanks, /You’re in\. Practice round, no prize/);
+  const entry = await app.db.get("SELECT is_practice FROM giveaway_entries WHERE email = ?", ["ada-practice@example.com"]);
+  assert.equal(Number(entry.is_practice), 1);
+
+  const draw = await (await fetch(`${base}/draw/practice-round`, { headers: { cookie } })).text();
+  assert.match(draw, /Practice round, no prize/);
+  assert.match(draw, /class="qr"/);
+  assert.match(draw, /id="test-go"/);
+  assert.match(draw, /Ada Lovelace/);
+  assert.match(draw, /practice-spin/);
+  const locked = await fetch(`${base}/draw/practice-round/practice-spin`, { method: "POST", headers: origin, body: "name=Ada+Lovelace", redirect: "manual" });
+  assert.doesNotMatch(await locked.text(), /"ok":true/);
+  const spun = await fetch(`${base}/draw/practice-round/practice-spin`, { method: "POST", headers: { ...origin, cookie }, body: "name=Ada+Lovelace" });
+  assert.equal(spun.status, 200);
+  const round = await app.db.get("SELECT status, kind FROM giveaways WHERE slug = ?", ["practice-round"]);
+  assert.equal(round.status, "open");
+  const result = await app.db.get("SELECT name, status, email FROM giveaway_winners WHERE giveaway_id = (SELECT id FROM giveaways WHERE slug = 'practice-round')");
+  assert.equal(result.name, "Ada Lovelace");
+  assert.equal(result.status, "practice");
+  assert.equal(result.email, "");
+
+  const blocked = await fetch(`${base}/draw/mux-mac-mini/practice-spin`, { method: "POST", headers: { ...origin, cookie }, body: "name=Grace+Hopper" });
+  assert.equal(blocked.status, 400);
+  const csv = await (await fetch(`${base}/admin/giveaways.csv`, { headers: { cookie } })).text();
+  assert.match(csv, /practice\r\n/);
+  const lines = csv.trim().split("\r\n");
+  assert.equal(lines.at(-1).includes("ada-practice@example.com"), true);
+  assert.match(lines.at(-1), /,yes$/);
+
+  const prize = await app.db.get("SELECT id FROM giveaways WHERE slug = ?", ["mux-mac-mini"]);
+  await app.db.run(
+    `INSERT INTO giveaway_entries (giveaway_id, name, email, email_key, ip_hash, flagged, is_dummy, is_practice, created_at)
+     VALUES (?, 'Ada Lovelace', 'ada-practice@example.com', 'ada-practice@example.com', '', 0, 0, 0, ?)`,
+    [prize.id, new Date().toISOString()]
+  );
+  const drawn = await (await fetch(`${base}/draw/mux-mac-mini`, { method: "POST", headers: { ...origin, cookie }, body: "" })).text();
+  assert.match(drawn, /Ada L\./);
 });

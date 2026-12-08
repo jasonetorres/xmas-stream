@@ -54,7 +54,7 @@ test("ticker, rules, entry, and draw stay inside the stream rules", async (t) =>
   const enterText = await enter.text();
   assert.match(enterText, /Open to US residents only/);
   assert.match(enterText, /No purchase necessary/);
-  assert.match(enterText, /No drawing open right now, stay tuned/);
+  assert.match(enterText, /Practice round, no prize/);
   assert.doesNotMatch(enterText, /gear bundle/i);
   assert.match(enterText, /input\[type="checkbox"\][\s\S]*width:22px/);
   assert.match(enterText, /label\.prize[\s\S]*text-align:left/);

@@ -56,6 +56,7 @@ import {
   openGiveaways,
   removeEntry,
   resetDraw,
+  recordPracticeSpin,
   seedDummyEntries,
   seedGiveaways,
   setGiveawayStatus,
@@ -384,7 +385,7 @@ async function routeShow(req, res, url, db, config) {
     html(res, 200, renderPickerEnter({
       giveaways: visible.length || !selected ? visible : [],
       selected,
-      message: url.searchParams.get("saved") ? "You’re in. Good luck." : "",
+      message: url.searchParams.get("saved") === "practice" ? "You’re in. Practice round, no prize." : url.searchParams.get("saved") ? "You’re in. Good luck." : "",
       error: url.searchParams.get("error") || "",
       secret: config.sessionSecret,
     }));
@@ -580,7 +581,7 @@ async function postPickerEnter(req, res, db, config, slug) {
   if (!fields.giveaway) return postEnter(req, res, db, config, fields, ip);
   try {
     const saved = await submitEntry(db, fields, { secret: config.sessionSecret, ip });
-    return redirect(res, `/enter/${saved.slug || fields.giveaway}?saved=1`);
+    return redirect(res, `/enter/${saved.slug || fields.giveaway}?saved=${saved.practice ? "practice" : "1"}`);
   } catch (err) {
     if (err instanceof AppError) return redirect(res, `/enter/${encodeURIComponent(fields.giveaway)}?error=` + encodeURIComponent(err.message));
     throw err;
@@ -682,6 +683,17 @@ async function routeDraw(req, res, url, db, config) {
   if (req.method === "POST") assertSameOrigin(req);
   const session = await currentSession(req, db, config);
   if (!session || session.role !== "admin") return html(res, 200, renderAdminLogin({ flash: { saved: "", error: "Jason’s code is required for the drawing." } }));
+  const practiceSpin = url.pathname.match(/^\/draw\/([a-z0-9-]+)\/practice-spin$/);
+  if (practiceSpin && req.method === "POST") {
+    const fields = await readForm(req);
+    try {
+      await recordPracticeSpin(db, practiceSpin[1], fields.name);
+      return json(res, 200, { ok: true });
+    } catch (err) {
+      if (!(err instanceof AppError)) throw err;
+      return json(res, err.status || 400, { error: err.message });
+    }
+  }
   const pickerDraw = url.pathname.match(/^\/draw\/([a-z0-9-]+)$/);
   if (pickerDraw && pickerDraw[1] !== "card") return drawPickerScreen(req, res, db, config, pickerDraw[1]);
   const sponsors = await listSponsors(db, config.sessionSecret);
