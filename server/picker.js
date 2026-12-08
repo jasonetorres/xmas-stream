@@ -130,7 +130,16 @@ export function resetPickerLimits() {
   hits.clear();
 }
 
+export async function ensureDummyColumn(db) {
+  try {
+    await db.run("ALTER TABLE giveaway_entries ADD COLUMN is_dummy INTEGER NOT NULL DEFAULT 0");
+  } catch (err) {
+    if (!/duplicate column|already exists/i.test(String(err?.message || ""))) throw err;
+  }
+}
+
 export async function seedGiveaways(db) {
+  await ensureDummyColumn(db);
   const now = new Date().toISOString();
   for (const item of SEED) {
     const existing = await db.get("SELECT id FROM giveaways WHERE slug = ?", [item.slug]);
@@ -255,6 +264,26 @@ export async function entryCount(db, giveawayId) {
   return Number(row?.n || 0);
 }
 
+/** Display-only rehearsal. Allowed for scripted rounds and for drawings that are not open and have no real entries. */
+export async function testSpinInfo(db, giveaway) {
+  const real = await db.get(
+    "SELECT COUNT(*) AS n FROM giveaway_entries WHERE giveaway_id = ? AND is_dummy = 0",
+    [giveaway.id]
+  );
+  const openToPublic = giveaway.status === "open" && !Number(giveaway.scripted);
+  const allowed = Number(real?.n || 0) === 0 && !openToPublic;
+  const dummies = await db.all(
+    "SELECT name FROM giveaway_entries WHERE giveaway_id = ? AND is_dummy = 1 ORDER BY id",
+    [giveaway.id]
+  );
+  const decoys = String(giveaway.decoys || "").split("\n").map((line) => line.trim()).filter(Boolean);
+  return {
+    allowed,
+    dummies: dummies.map((row) => row.name),
+    reel: [...new Set([...dummies.map((row) => onScreen(row.name)), ...decoys.map((line) => onScreen(line))])].filter(Boolean),
+  };
+}
+
 export async function submitEntry(db, input, { secret, ip }) {
   if (cleanLine(input.company_site, 80)) return { ok: true, silent: true };
   if (!rateOk(ip || "local")) throw new AppError("Too many tries. Wait a few minutes.");
@@ -284,14 +313,14 @@ export async function submitEntry(db, input, { secret, ip }) {
   if (existing) throw new AppError("You’re already entered in this drawing.");
   const hash = ipHash(secret, ip);
   const prior = await db.get(
-    "SELECT COUNT(DISTINCT email_key) AS n FROM giveaway_entries WHERE ip_hash = ? AND email_key != ?",
+    "SELECT COUNT(DISTINCT email_key) AS n FROM giveaway_entries WHERE ip_hash = ? AND email_key != ? AND is_dummy = 0",
     [hash, key]
   );
   const flagged = Number(prior?.n || 0) + 1 > 3 ? 1 : 0;
   try {
     await db.get(
-      `INSERT INTO giveaway_entries (giveaway_id, name, email, email_key, ip_hash, flagged, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      `INSERT INTO giveaway_entries (giveaway_id, name, email, email_key, ip_hash, flagged, is_dummy, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 0, ?) RETURNING id`,
       [giveaway.id, name, email, key, hash, flagged, new Date().toISOString()]
     );
   } catch (err) {
@@ -304,7 +333,11 @@ export async function submitEntry(db, input, { secret, ip }) {
 }
 
 async function wonKeys(db) {
-  const rows = await db.all("SELECT email_key FROM giveaway_winners WHERE status = 'winner' AND email_key != ''");
+  const rows = await db.all(
+    `SELECT w.email_key FROM giveaway_winners w
+     LEFT JOIN giveaway_entries e ON e.id = w.entry_id
+     WHERE w.status = 'winner' AND w.email_key != '' AND (e.id IS NULL OR e.is_dummy = 0)`
+  );
   return new Set(rows.map((row) => row.email_key));
 }
 
@@ -344,11 +377,11 @@ export async function drawPicker(db, slug, { redraw = false } = {}) {
     if (taken + 1 >= Number(giveaway.winners_count)) {
       await db.run("UPDATE giveaways SET status = 'drawn', updated_at = ? WHERE id = ?", [now, giveaway.id]);
     }
-    return { giveaway, winner: preset, decoys: await decoyNames(db, giveaway, preset) };
+    return { giveaway, winner: preset, decoys: await scriptedReel(db, giveaway, preset) };
   }
   const blocked = await wonKeys(db);
   const entries = await listEntries(db, giveaway.id);
-  const eligible = entries.filter((entry) => !blocked.has(entry.email_key) && entry.email_key !== skipKey);
+  const eligible = entries.filter((entry) => entry.email_key !== skipKey && (Number(entry.is_dummy) || !blocked.has(entry.email_key)));
   if (!eligible.length) throw new AppError("Nobody eligible is left for this drawing.");
   const pick = eligible[crypto.randomInt(eligible.length)];
   const shown = onScreen(pick.name);
@@ -364,30 +397,80 @@ export async function drawPicker(db, slug, { redraw = false } = {}) {
   return { giveaway, winner: shown, decoys: others.slice(0, 24) };
 }
 
-async function decoyNames(db, giveaway, winner) {
-  const custom = String(giveaway.decoys || "").split("\n").map((line) => onScreen(line)).filter(Boolean);
-  if (custom.length) return custom.filter((name) => name !== winner).slice(0, 24);
-  const rows = await db.all(
-    "SELECT name FROM giveaway_entries WHERE giveaway_id != ? ORDER BY id DESC LIMIT 24",
+async function scriptedReel(db, giveaway, winner) {
+  const dummies = await db.all(
+    "SELECT name FROM giveaway_entries WHERE giveaway_id = ? AND is_dummy = 1 ORDER BY id",
     [giveaway.id]
   );
-  const fromOthers = rows.map((row) => onScreen(row.name)).filter((name) => name && name !== winner);
-  const pool = fromOthers.length ? fromOthers : STOCK_DECOYS;
-  return pool.filter((name) => name !== winner).slice(0, 24);
+  const dummyNames = dummies.map((row) => onScreen(row.name)).filter((name) => name && name !== winner);
+  const custom = String(giveaway.decoys || "").split("\n").map((line) => onScreen(line)).filter((name) => name && name !== winner);
+  const reel = [...new Set([...dummyNames, ...custom])];
+  if (reel.length) return reel.slice(0, 40);
+  return STOCK_DECOYS.filter((name) => name !== winner);
+}
+
+const DUMMY_FIRST = ["Maya", "Jonah", "Priya", "Luis", "Hannah", "Owen", "Sofia", "Marcus", "Elena", "Noah", "Aisha", "Caleb", "Nora", "Felix", "Leila", "Hugo", "Mina", "Andre", "Rosa", "Theo"];
+const DUMMY_LAST = ["Nguyen", "Patel", "Garcia", "Brooks", "Kim", "Walker", "Singh", "Diaz", "Cohen", "Murphy", "Ali", "Berg", "Santos", "Ibrahim", "Clark", "Sato", "Moreau", "Okoye", "Silva", "Novak"];
+
+export async function seedDummyEntries(db, id, count) {
+  const giveaway = await db.get("SELECT id FROM giveaways WHERE id = ?", [id]);
+  if (!giveaway) throw new AppError("That giveaway is gone.");
+  const requested = Number.parseInt(String(count ?? "50"), 10);
+  const n = Math.min(200, Math.max(1, Number.isFinite(requested) ? requested : 50));
+  const existing = await db.all("SELECT email_key FROM giveaway_entries WHERE giveaway_id = ?", [id]);
+  const used = new Set(existing.map((row) => row.email_key));
+  const now = new Date().toISOString();
+  let made = 0;
+  let i = 0;
+  while (made < n && i < n + used.size + 400) {
+    const first = DUMMY_FIRST[i % DUMMY_FIRST.length];
+    const last = DUMMY_LAST[Math.floor(i / DUMMY_FIRST.length) % DUMMY_LAST.length];
+    const extra = Math.floor(i / (DUMMY_FIRST.length * DUMMY_LAST.length));
+    const local = `${first}.${last}${extra ? extra : ""}`.toLowerCase();
+    const email = `${local}@example.test`;
+    const key = emailKey(email);
+    i += 1;
+    if (used.has(key)) continue;
+    used.add(key);
+    await db.run(
+      `INSERT INTO giveaway_entries (giveaway_id, name, email, email_key, ip_hash, flagged, is_dummy, created_at)
+       VALUES (?, ?, ?, ?, '', 0, 1, ?)`,
+      [id, `${first} ${last}`, email, key, now]
+    );
+    made += 1;
+  }
+  return made;
+}
+
+export async function clearDummyEntries(db, id) {
+  const giveaway = await db.get("SELECT id FROM giveaways WHERE id = ?", [id]);
+  if (!giveaway) throw new AppError("That giveaway is gone.");
+  await db.run("DELETE FROM giveaway_entries WHERE giveaway_id = ? AND is_dummy = 1", [id]);
+}
+
+export async function resetDraw(db, id) {
+  const row = await db.get("SELECT id, status FROM giveaways WHERE id = ?", [id]);
+  if (!row) throw new AppError("That giveaway is gone.");
+  await db.run("DELETE FROM giveaway_winners WHERE giveaway_id = ?", [id]);
+  if (row.status === "drawn") {
+    await db.run("UPDATE giveaways SET status = 'open', updated_at = ? WHERE id = ?", [new Date().toISOString(), id]);
+  }
 }
 
 export async function entrantRows(db, slug) {
+  const dummy = "AND giveaway_entries.is_dummy = 0";
   if (!slug) {
     return db.all(
       `SELECT giveaways.title AS giveaway, giveaway_entries.name, giveaway_entries.email, giveaway_entries.created_at, giveaway_entries.flagged
        FROM giveaway_entries JOIN giveaways ON giveaways.id = giveaway_entries.giveaway_id
+       WHERE giveaway_entries.is_dummy = 0
        ORDER BY giveaway_entries.id`
     );
   }
   return db.all(
     `SELECT giveaways.title AS giveaway, giveaway_entries.name, giveaway_entries.email, giveaway_entries.created_at, giveaway_entries.flagged
      FROM giveaway_entries JOIN giveaways ON giveaways.id = giveaway_entries.giveaway_id
-     WHERE giveaways.slug = ? ORDER BY giveaway_entries.id`,
+     WHERE giveaways.slug = ? ${dummy} ORDER BY giveaway_entries.id`,
     [slug]
   );
 }

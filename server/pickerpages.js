@@ -44,6 +44,12 @@ td, th { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); 
 .snow { pointer-events:none; position:fixed; inset:0; background-image:radial-gradient(circle, #fff 1.2px, transparent 1.4px); background-size:90px 120px; opacity:.55; }
 #spin { font-size:clamp(2.4rem,6vw,4.6rem); font-weight:700; min-height:1.2em; }
 #confetti { position:fixed; inset:auto 0 0 0; width:100%; height:240px; pointer-events:none; }
+#test-hotspot { position:fixed; top:0; right:0; width:28px; height:28px; padding:0; border:0; background:transparent; opacity:0; cursor:pointer; }
+#test-spin { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:#254f55cc; z-index:5; }
+#test-spin[hidden] { display:none; }
+#test-panel { width:min(420px, 92vw); padding:16px; border-radius:18px; background:#fffbed; border:2px solid var(--line); text-align:left; }
+#test-picks { display:flex; flex-wrap:wrap; gap:6px; max-height:180px; overflow:auto; }
+#test-picks button { min-height:36px; margin:0; padding:0 10px; font-size:.82rem; }
 @media (prefers-reduced-motion: reduce) { .snow { display:none; } }
 `;
 
@@ -96,40 +102,68 @@ export function renderPickerEnter({ giveaways, selected, message, error, secret 
   return page("Enter the drawing", body);
 }
 
-export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl }) {
+export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl, testSpin }) {
   const shortUrl = entryUrl.replace(/^https?:\/\//, "");
   const names = reveal ? [...(reveal.decoys || []), reveal.winner] : [];
-  const show = reveal ? `<div id="spin">…</div><canvas id="confetti" width="1200" height="240"></canvas>
-    <script>
-      const winner = ${JSON.stringify(reveal.winner)};
-      const names = ${JSON.stringify(names)};
-      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const spin = document.getElementById("spin");
-      function burst(){
-        const c=document.getElementById("confetti"); const x=c.getContext("2d");
-        const bits=Array.from({length:90},()=>({x:Math.random()*c.width,y:0,v:2+Math.random()*4,color:Math.random()>.5?"#f2b33d":"#fff"}));
-        function frame(){ x.clearRect(0,0,c.width,c.height); bits.forEach(b=>{ b.y+=b.v; x.fillStyle=b.color; x.fillRect(b.x,b.y,6,8); }); if(bits.some(b=>b.y<c.height)) requestAnimationFrame(frame);} frame();
-      }
-      if (reduced) { spin.textContent = winner; burst(); }
-      else {
-        let i=0, delay=40;
-        function tick(){ spin.textContent = names[i % names.length] || winner; i++; delay=Math.min(420, delay+18); if(delay<420) setTimeout(tick, delay); else { spin.textContent = winner; burst(); } }
-        tick();
-      }
-    </script>` : "";
+  const practice = testSpin || { allowed: false, dummies: [], reel: [] };
+  const testPanel = practice.allowed
+    ? `<label>Name<input id="test-name" maxlength="80" autocomplete="off"></label><div id="test-picks">${practice.dummies.map((name) => `<button class="btn ghost" type="button" data-test-name="${esc(name)}">${esc(name)}</button>`).join("")}</div><button class="btn" type="button" id="test-go">Spin</button>`
+    : `<p id="test-block">Not available: this drawing has real entries</p>`;
   const qrBlock = Number(giveaway.scripted) ? "" : `<img class="qr" alt="QR code for the entry page" src="${esc(qr)}"><p>${esc(shortUrl)}</p>`;
   const body = `<div class="stage">
       <p class="note">Drawing</p>
       <h1>${esc(giveaway.title)}</h1>
       <p class="count" id="count">${count} ${count === 1 ? "entry" : "entries"}</p>
       ${error ? `<p class="banner">${esc(error)}</p>` : ""}
-      ${show}
       ${qrBlock}
-      <form method="post" action="/draw/${esc(giveaway.slug)}"><button class="btn" type="submit">Draw</button> <button class="btn ghost" name="redraw" value="yes" type="submit">Redraw</button></form>
+      <form method="post" action="/draw/${esc(giveaway.slug)}"><button class="btn" type="submit">Draw</button> <button class="btn ghost" name="redraw" value="yes" type="submit">Redraw</button> <button class="btn ghost" name="reset" value="yes" type="submit">Reset draw</button></form>
     </div>
+    <button id="test-hotspot" type="button"></button>
+    <div id="test-spin" hidden><div id="test-panel">${testPanel}</div></div>
     <script>
+      window.runDrawSpin = function (winner, names) {
+        const stage = document.querySelector(".stage");
+        let spin = document.getElementById("spin");
+        if (!spin) { spin = document.createElement("div"); spin.id = "spin"; stage.insertBefore(spin, stage.querySelector("form")); }
+        let canvas = document.getElementById("confetti");
+        if (!canvas) { canvas = document.createElement("canvas"); canvas.id = "confetti"; canvas.width = 1200; canvas.height = 240; stage.appendChild(canvas); }
+        const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        function burst(){
+          const x = canvas.getContext("2d");
+          const bits = Array.from({length:90}, () => ({x:Math.random()*canvas.width,y:0,v:2+Math.random()*4,color:Math.random()>.5?"#f2b33d":"#fff"}));
+          function frame(){ x.clearRect(0,0,canvas.width,canvas.height); bits.forEach(b => { b.y += b.v; x.fillStyle = b.color; x.fillRect(b.x,b.y,6,8); }); if (bits.some(b => b.y < canvas.height)) requestAnimationFrame(frame); }
+          frame();
+        }
+        const reel = (names || []).concat([winner]);
+        if (reduced) { spin.textContent = winner; burst(); return; }
+        let i = 0, delay = 40;
+        function tick(){ spin.textContent = reel[i % reel.length] || winner; i++; delay = Math.min(420, delay + 18); if (delay < 420) setTimeout(tick, delay); else { spin.textContent = winner; burst(); } }
+        tick();
+      };
+      const testSpin = ${JSON.stringify({ allowed: practice.allowed, reel: practice.reel })};
+      const overlay = document.getElementById("test-spin");
+      function openTest(){ overlay.hidden = false; const field = document.getElementById("test-name"); if (field) field.focus(); }
+      function closeTest(){ overlay.hidden = true; }
+      document.getElementById("test-hotspot").onclick = openTest;
+      document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") { closeTest(); return; }
+        const typing = event.target && (event.target.tagName === "INPUT" || event.target.tagName === "TEXTAREA");
+        if (!typing && event.shiftKey && (event.key === "T" || event.key === "t")) { event.preventDefault(); openTest(); }
+      });
+      overlay.addEventListener("click", function (event) { if (event.target === overlay) closeTest(); });
+      document.querySelectorAll("[data-test-name]").forEach(function (button) {
+        button.onclick = function () { document.getElementById("test-name").value = button.getAttribute("data-test-name"); };
+      });
+      const go = document.getElementById("test-go");
+      if (go) go.onclick = function () {
+        const name = (document.getElementById("test-name").value || "").trim();
+        if (!name || !testSpin.allowed) return;
+        closeTest();
+        window.runDrawSpin(name, testSpin.reel.filter(function (item) { return item !== name; }));
+      };
       async function pull(){ try { const res=await fetch("/api/giveaways/${esc(giveaway.slug)}/count",{cache:"no-store"}); const data=await res.json(); const n=Number(data.count)||0; document.getElementById("count").textContent=n+" "+(n===1?"entry":"entries"); } catch(e){} }
       setInterval(pull, 5000);
+      ${reveal ? `window.runDrawSpin(${JSON.stringify(reveal.winner)}, ${JSON.stringify(names)});` : ""}
     </script>`;
   return page(giveaway.title, body, { stage: true });
 }
@@ -139,7 +173,7 @@ export function renderGiveawayAdmin({ giveaways, entriesById, winnersById, flash
   const cards = giveaways.map((giveaway) => {
     const entries = entriesById.get(Number(giveaway.id)) || [];
     const winners = winnersById.get(Number(giveaway.id)) || [];
-    const rows = entries.map((entry) => `<tr><td>${esc(entry.name)}</td><td>${esc(entry.email)}</td><td>${esc(when(entry.created_at))}</td><td>${Number(entry.flagged) ? `<span class="flag">Flagged</span>` : ""}</td><td><form method="post" action="/admin/giveaways/remove-entry"><input type="hidden" name="id" value="${entry.id}"><button class="btn ghost" type="submit">Remove</button></form></td></tr>`).join("");
+    const rows = entries.map((entry) => `<tr><td>${esc(entry.name)}</td><td>${esc(entry.email)}</td><td>${esc(when(entry.created_at))}</td><td>${Number(entry.is_dummy) ? `<span class="flag">Dummy</span>` : ""}${Number(entry.flagged) ? `<span class="flag">Flagged</span>` : ""}</td><td><form method="post" action="/admin/giveaways/remove-entry"><input type="hidden" name="id" value="${entry.id}"><button class="btn ghost" type="submit">Remove</button></form></td></tr>`).join("");
     const won = winners.map((winner) => `<li>${esc(winner.name)}${winner.email ? ` · ${esc(winner.email)}` : ""} · ${esc(winner.status)} · ${esc(when(winner.drawn_at))}</li>`).join("");
     return `<article class="card" id="giveaway-${esc(giveaway.slug)}">
       <p class="note">${esc(giveaway.status)}${Number(giveaway.scripted) ? " · Scripted" : ""} · ${esc(giveaway.slug)}</p>
@@ -149,7 +183,14 @@ export function renderGiveawayAdmin({ giveaways, entriesById, winnersById, flash
         <form method="post" action="/admin/giveaways/close"><input type="hidden" name="id" value="${giveaway.id}"><button class="btn ghost" type="submit">Close entries</button></form>
         <a class="btn ghost" href="/draw/${esc(giveaway.slug)}">Open draw screen</a>
         <a class="btn ghost" href="/admin/giveaways/${esc(giveaway.slug)}.csv">CSV</a>
+        <form method="post" action="/admin/giveaways/reset"><input type="hidden" name="id" value="${giveaway.id}"><button class="btn ghost" type="submit">Reset draw</button></form>
       </div>
+      <form method="post" action="/admin/giveaways/seed-dummies" class="row">
+        <input type="hidden" name="id" value="${giveaway.id}">
+        <label>Dummy count<input name="count" type="number" min="1" max="200" value="50"></label>
+        <button class="btn" type="submit">Seed dummy entries</button>
+      </form>
+      <form method="post" action="/admin/giveaways/clear-dummies"><input type="hidden" name="id" value="${giveaway.id}"><button class="btn ghost" type="submit">Clear dummy entries</button></form>
       <form method="post" action="/admin/giveaways/save">
         <input type="hidden" name="id" value="${giveaway.id}">
         <label>Title<input name="title" required maxlength="120" value="${esc(giveaway.title)}"></label>
