@@ -107,6 +107,7 @@ function schema(dialect) {
       status TEXT NOT NULL DEFAULT 'draft',
       scripted INTEGER NOT NULL DEFAULT 0,
       kind TEXT NOT NULL DEFAULT 'normal',
+      sponsor_slug TEXT NOT NULL DEFAULT '',
       preset_name TEXT NOT NULL DEFAULT '',
       preset_email TEXT NOT NULL DEFAULT '',
       decoys TEXT NOT NULL DEFAULT '',

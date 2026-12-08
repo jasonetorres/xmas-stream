@@ -1,3 +1,4 @@
+import { drawCredit } from "./brands.js";
 import { formToken, giveawayKind, giveawayPrizeLine } from "./picker.js";
 import { siteUrl } from "./campaign.js";
 
@@ -61,7 +62,12 @@ td, th { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); 
 body.stage { overflow:hidden; height:100vh; }
 .board { width:1920px; height:1080px; position:absolute; left:50%; top:50%; display:flex; flex-direction:column; justify-content:center; align-items:stretch; gap:40px; padding:43px 64px; box-sizing:border-box; }
 .board h1 { margin:0; font-size:84px; line-height:1.05; text-align:center; max-width:none; }
-.cards { display:grid; grid-template-columns:1fr 520px; gap:40px; height:740px; min-height:0; }
+.cards { display:grid; grid-template-columns:1fr 520px; gap:40px; height:660px; min-height:0; }
+.presented { display:flex; align-items:center; justify-content:center; gap:14px; margin:0; min-height:72px; }
+.presented .credit { font-size:18px; letter-spacing:.12em; text-transform:uppercase; color:var(--gold); font-weight:700; }
+.logo-pill { display:inline-flex; align-items:center; justify-content:center; height:64px; max-width:280px; padding:8px 16px; border-radius:18px; background:#fff; border:2px solid var(--line); }
+.logo-pill.ink { background:#254f55; border-color:#254f55; }
+.logo-pill img { display:block; max-height:44px; max-width:240px; width:auto; height:auto; }
 .reel { position:relative; height:100%; min-height:0; overflow:hidden; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; border-radius:40px; background:#fffbedcc; border:3px solid var(--line); box-shadow:0 10px 0 #254f5514; }
 .rail { height:100%; min-height:0; display:flex; flex-direction:column; justify-content:space-between; gap:28px; }
 .qr-card, .count-card { border-radius:36px; background:#fffbed; border:3px solid #fbd475; text-align:center; box-shadow:0 8px 0 #254f5512; }
@@ -225,7 +231,15 @@ function winnerSummary(giveaway) {
   return names.length ? `Winner: ${names[names.length - 1]}` : giveaway.winner ? `Winner: ${giveaway.winner}` : "No winner yet";
 }
 
-export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl, testSpin, names = [], preset = "", winners = [] }) {
+function presentedLine(credit) {
+  if (!credit?.logo) return "";
+  const klass = `logo-pill${credit.ink ? " ink" : ""}`;
+  const img = `<img src="${esc(credit.logo)}" alt="${esc(credit.name)}">`;
+  const pill = credit.href ? `<a class="${klass}" href="${esc(credit.href)}">${img}</a>` : `<span class="${klass}">${img}</span>`;
+  return `<p class="presented" id="presented"><span class="credit">Presented by</span>${pill}</p>`;
+}
+
+export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl, testSpin, names = [], preset = "", winners = [], credit = null }) {
   const shortUrl = entryUrl.replace(/^https?:\/\//, "");
   const reelNames = reveal ? [...(reveal.decoys || []), reveal.winner] : [];
   const rehearsal = testSpin || { allowed: false, dummies: [], reel: [], record: false };
@@ -242,6 +256,7 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
   const qrBlock = `${qrImage}<p class="url" id="entry-link"${accepting ? "" : " hidden"}>${prettyUrl}</p><p class="closed" id="qr-closed"${accepting ? " hidden" : ""}>Entries closed</p>`;
   const body = `<div class="board" id="board">
       <h1 id="draw-title">${esc(giveaway.title)}</h1>
+      ${presentedLine(credit)}
       <div class="cards">
       <div class="reel" id="reel">
         ${prizeLine ? `<p class="give" id="give-line">${esc(prizeLine)}</p>` : `<p class="give" id="give-line" hidden></p>`}
@@ -405,13 +420,21 @@ function toast(flash) {
   return "";
 }
 
+function sponsorSelect(sponsors, selected) {
+  const options = (sponsors || []).map((sponsor) => {
+    const label = sponsor.slug === "torc" ? "Randstad powered by Torc" : sponsor.name;
+    return `<option value="${esc(sponsor.slug)}" ${sponsor.slug === selected ? "selected" : ""}>${esc(label)}</option>`;
+  }).join("");
+  return `<label>Sponsor<select name="sponsor_slug"><option value="" ${selected ? "" : "selected"}>None</option>${options}</select></label>`;
+}
+
 function deleteControl(giveaway, count) {
   const n = Number(count) || 0;
   const message = `Delete '${giveaway.title}' and its ${n} entries? This can't be undone.`;
   return `<form method="post" action="/admin/giveaways/delete" data-confirm="${esc(message)}" onsubmit="return confirm(this.dataset.confirm)"><input type="hidden" name="id" value="${giveaway.id}"><input type="hidden" name="confirm" value="yes"><button class="btn ghost" type="submit">Delete</button></form>`;
 }
 
-export function renderGiveawayAdmin({ giveaways, flash }) {
+export function renderGiveawayAdmin({ giveaways, sponsors = [], flash }) {
   const rows = (giveaways || []).map((giveaway) => `<article class="card pick" data-slug="${esc(giveaway.slug)}">
       <a class="pick-link" href="/admin/giveaways/${esc(giveaway.slug)}">
         <strong data-title>${esc(giveaway.title)}</strong>
@@ -427,7 +450,7 @@ export function renderGiveawayAdmin({ giveaways, flash }) {
     <article class="card"><h2>New giveaway</h2>
       <form method="post" action="/admin/giveaways">
         <label>Title<input name="title" required maxlength="120"></label>
-        <label>Sponsor<input name="sponsor" maxlength="80"></label>
+        ${sponsorSelect(sponsors, "")}
         <label>Prize<input name="prize" maxlength="200"></label>
         <label>Winners<input name="winners_count" type="number" min="1" max="20" value="1"></label>
         <label>Type<select name="kind"><option value="normal">Prize</option><option value="scripted">Scripted</option><option value="practice">Practice</option></select></label>
@@ -470,7 +493,7 @@ export function renderGiveawayAdmin({ giveaways, flash }) {
   return page("Giveaways", body);
 }
 
-export function renderGiveawayDetail({ giveaway, entries, flash, qr, entryUrl }) {
+export function renderGiveawayDetail({ giveaway, entries, sponsors = [], flash, qr, entryUrl }) {
   const shortUrl = entryUrl.replace(/^https?:\/\//, "");
   const rows = (entries || []).map((entry) => `<tr><td>${esc(entry.name)}</td><td>${esc(entry.email)}</td><td>${esc(when(entry.created_at))}</td><td>${Number(entry.is_dummy) ? `<span class="flag">Dummy</span>` : ""}${Number(entry.flagged) ? `<span class="flag">Flagged</span>` : ""}</td><td><form method="post" action="/admin/giveaways/remove-entry"><input type="hidden" name="id" value="${entry.id}"><button class="btn ghost" type="submit">Remove</button></form></td></tr>`).join("");
   const link = qr
@@ -487,7 +510,7 @@ export function renderGiveawayDetail({ giveaway, entries, flash, qr, entryUrl })
       <form method="post" action="/admin/giveaways/save">
         <input type="hidden" name="id" value="${giveaway.id}">
         <label>Title<input id="title-field" name="title" required maxlength="120" value="${esc(giveaway.title)}"></label>
-        <label>Sponsor<input name="sponsor" maxlength="80" value="${esc(giveaway.sponsor)}"></label>
+        ${sponsorSelect(sponsors, giveaway.sponsor_slug || "")}
         <label>Prize<input name="prize" maxlength="200" value="${esc(giveaway.prize)}"></label>
         <label>Winners<input name="winners_count" type="number" min="1" max="20" value="${esc(giveaway.winners_count)}"></label>
         <button class="btn" type="submit">Save title</button>

@@ -70,6 +70,7 @@ import {
   testSpinInfo,
   updateGiveaway,
 } from "./picker.js";
+import { drawCredit } from "./brands.js";
 import { entryUrlFor, renderDrawScreen, renderGiveawayAdmin, renderGiveawayDetail, renderPickerEnter } from "./pickerpages.js";
 import QRCode from "qrcode";
 import { zipStore } from "./zip.js";
@@ -659,6 +660,8 @@ async function drawPickerScreen(req, res, db, config, slug) {
   const qr = await QRCode.toDataURL(entryUrl, { margin: 1, width: 320, color: { dark: "#254f55", light: "#fffbed" } });
   const testSpin = await testSpinInfo(db, fresh);
   const snap = await giveawaySnapshot(db, fresh.slug);
+  const sponsors = await listSponsors(db, config.sessionSecret);
+  const credit = drawCredit(sponsors.find((sponsor) => sponsor.slug === fresh.sponsor_slug));
   return html(res, 200, renderDrawScreen({
     giveaway: fresh,
     count,
@@ -670,6 +673,7 @@ async function drawPickerScreen(req, res, db, config, slug) {
     names: snap?.names || [],
     preset: String(fresh.preset_name || "").trim(),
     winners: snap?.winners || [],
+    credit,
   }));
 }
 
@@ -729,7 +733,7 @@ async function routePickerAdmin(req, res, url, db, config, session) {
     return adminGiveawayRedirect(res, db, returnId, `saved=${note}`);
   }
   const detail = url.pathname.match(/^\/admin\/giveaways\/([a-z0-9-]+)$/);
-  if (detail && req.method === "GET") return renderGiveawayDetailPage(res, db, detail[1], url);
+  if (detail && req.method === "GET") return renderGiveawayDetailPage(res, db, config, detail[1], url);
   if (url.pathname !== "/admin/giveaways" || req.method !== "GET") throw new AppError("That page isn’t here.", 404);
   const giveaways = await listGiveaways(db);
   const summaries = [];
@@ -739,6 +743,7 @@ async function routePickerAdmin(req, res, url, db, config, session) {
   }
   return html(res, 200, renderGiveawayAdmin({
     giveaways: summaries,
+    sponsors: await listSponsors(db, config.sessionSecret),
     flash: adminFlash(url),
   }));
 }
@@ -767,7 +772,7 @@ async function adminGiveawayRedirect(res, db, id, query) {
   return redirect(res, row ? `/admin/giveaways/${row.slug}?${query}` : `/admin/giveaways?${query}`);
 }
 
-async function renderGiveawayDetailPage(res, db, slug, url) {
+async function renderGiveawayDetailPage(res, db, config, slug, url) {
   const giveaway = await giveawayBySlug(db, canonicalGiveawaySlug(slug));
   if (!giveaway) throw new AppError("That giveaway is gone.", 404);
   const entries = await listEntries(db, giveaway.id);
@@ -779,6 +784,7 @@ async function renderGiveawayDetailPage(res, db, slug, url) {
   return html(res, 200, renderGiveawayDetail({
     giveaway: { ...giveaway, winner: snap?.winner || "", winners: snap?.winners || [] },
     entries,
+    sponsors: await listSponsors(db, config.sessionSecret),
     flash: adminFlash(url),
     qr,
     entryUrl,

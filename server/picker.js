@@ -42,14 +42,14 @@ const STOCK_DECOYS = [
 ];
 
 const SEED = [
-  { slug: "laravel-macbook", title: "MacBook Pro from Laravel", sponsor: "Laravel", prize: "New MacBook Pro", winners_count: 1 },
-  { slug: "mux-mac-mini", title: "Mac mini (M6) from Mux", sponsor: "Mux", prize: "Apple Mac mini (M6)", winners_count: 1 },
-  { slug: "level-up-watch", title: "Apple Watch Series 12 from Level Up", sponsor: "Level Up Financial Planning", prize: "Apple Watch Series 12 (GPS + Cellular) 42mm", winners_count: 1 },
-  { slug: "wemakedevs-keychron", title: "5 Keychron keyboards from WeMakeDevs", sponsor: "WeMakeDevs", prize: "5 Keychron keyboards", winners_count: 5 },
-  { slug: "tighten-switch", title: "Nintendo Switch 2 from Tighten", sponsor: "Tighten", prize: "Nintendo Switch 2", winners_count: 1 },
-  { slug: "coderabbit-keyboard", title: "Work Louder keyboard from CodeRabbit", sponsor: "CodeRabbit", prize: "Work Louder keyboard", winners_count: 1 },
-  { slug: "torc-amazon", title: "2 × $100 Amazon gift cards from Torc", sponsor: "Torc", prize: "Two $100 Amazon gift cards", winners_count: 2 },
-  { slug: "renderatl-ticket", title: "All-access RenderATL ticket", sponsor: "RenderATL", prize: "All-access RenderATL ticket", winners_count: 1 },
+  { slug: "laravel-macbook", title: "MacBook Pro from Laravel", sponsor: "Laravel", sponsor_slug: "laravel", prize: "New MacBook Pro", winners_count: 1 },
+  { slug: "mux-mac-mini", title: "Mac mini (M6) from Mux", sponsor: "Mux", sponsor_slug: "mux", prize: "Apple Mac mini (M6)", winners_count: 1 },
+  { slug: "level-up-watch", title: "Apple Watch Series 12 from Level Up", sponsor: "Level Up Financial Planning", sponsor_slug: "luke", prize: "Apple Watch Series 12 (GPS + Cellular) 42mm", winners_count: 1 },
+  { slug: "wemakedevs-keychron", title: "5 Keychron keyboards from WeMakeDevs", sponsor: "WeMakeDevs", sponsor_slug: "kunal", prize: "5 Keychron keyboards", winners_count: 5 },
+  { slug: "tighten-switch", title: "Nintendo Switch 2 from Tighten", sponsor: "Tighten", sponsor_slug: "tighten", prize: "Nintendo Switch 2", winners_count: 1 },
+  { slug: "coderabbit-keyboard", title: "Work Louder keyboard from CodeRabbit", sponsor: "CodeRabbit", sponsor_slug: "coderabbit", prize: "Work Louder keyboard", winners_count: 1 },
+  { slug: "torc-amazon", title: "2 × $100 Amazon gift cards from Torc", sponsor: "Torc", sponsor_slug: "torc", prize: "Two $100 Amazon gift cards", winners_count: 2 },
+  { slug: "renderatl-ticket", title: "All-access RenderATL ticket", sponsor: "RenderATL", sponsor_slug: "renderatl", prize: "All-access RenderATL ticket", winners_count: 1 },
   { slug: "drawing-2", title: "Giveaway", sponsor: "", prize: "", winners_count: 1, scripted: 1, kind: "scripted" },
   { slug: "drawing-1", title: "Test drawing", sponsor: "", prize: "", winners_count: 1, kind: "practice", status: "open" },
 ];
@@ -206,6 +206,25 @@ export async function ensureDummyColumn(db) {
   }
 }
 
+async function ensureSponsorSlug(db) {
+  try {
+    await db.run("ALTER TABLE giveaways ADD COLUMN sponsor_slug TEXT NOT NULL DEFAULT ''");
+  } catch (err) {
+    if (!/duplicate column|already exists/i.test(String(err?.message || ""))) throw err;
+  }
+}
+
+const SPONSOR_LINKS = {
+  "laravel-macbook": "laravel",
+  "mux-mac-mini": "mux",
+  "level-up-watch": "luke",
+  "wemakedevs-keychron": "kunal",
+  "tighten-switch": "tighten",
+  "coderabbit-keyboard": "coderabbit",
+  "torc-amazon": "torc",
+  "renderatl-ticket": "renderatl",
+};
+
 async function ensurePracticeColumns(db) {
   try {
     await db.run("ALTER TABLE giveaways ADD COLUMN kind TEXT NOT NULL DEFAULT 'normal'");
@@ -272,6 +291,12 @@ async function tuneGiveaways(db) {
     "UPDATE giveaways SET kind = 'practice', scripted = 0, updated_at = ? WHERE slug = 'test' AND kind = 'normal'",
     [now]
   );
+  for (const [slug, sponsorSlug] of Object.entries(SPONSOR_LINKS)) {
+    await db.run(
+      "UPDATE giveaways SET sponsor_slug = ? WHERE slug = ? AND (sponsor_slug IS NULL OR sponsor_slug = '')",
+      [sponsorSlug, slug]
+    );
+  }
 }
 
 export function giveawayPrizeLine(giveaway) {
@@ -286,6 +311,7 @@ export function giveawayPrizeLine(giveaway) {
 export async function seedGiveaways(db) {
   await ensureDummyColumn(db);
   await ensurePracticeColumns(db);
+  await ensureSponsorSlug(db);
   await renameLegacyGiveaways(db);
   await tuneGiveaways(db);
   const now = new Date().toISOString();
@@ -294,9 +320,9 @@ export async function seedGiveaways(db) {
     if (existing) continue;
     const kind = item.kind || (item.scripted ? "scripted" : "normal");
     await db.run(
-      `INSERT INTO giveaways (slug, title, sponsor, prize, winners_count, status, scripted, kind, preset_name, preset_email, decoys, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', '', '', ?, ?)`,
-      [item.slug, item.title, item.sponsor, item.prize, item.winners_count, item.status || "draft", kind === "scripted" ? 1 : 0, kind, now, now]
+      `INSERT INTO giveaways (slug, title, sponsor, sponsor_slug, prize, winners_count, status, scripted, kind, preset_name, preset_email, decoys, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', '', ?, ?)`,
+      [item.slug, item.title, item.sponsor, item.sponsor_slug || "", item.prize, item.winners_count, item.status || "draft", kind === "scripted" ? 1 : 0, kind, now, now]
     );
   }
 }
@@ -331,12 +357,13 @@ export async function createGiveaway(db, input) {
   const slug = await uniqueSlug(db, title);
   const winners = clampWinners(input.winners_count);
   const row = await db.get(
-    `INSERT INTO giveaways (slug, title, sponsor, prize, winners_count, status, scripted, kind, preset_name, preset_email, decoys, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+    `INSERT INTO giveaways (slug, title, sponsor, sponsor_slug, prize, winners_count, status, scripted, kind, preset_name, preset_email, decoys, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
     [
       slug,
       title,
       cleanLine(input.sponsor, 80),
+      cleanLine(input.sponsor_slug, 40),
       cleanLine(input.prize, 200),
       winners,
       kindFrom(input) === "scripted" ? 1 : 0,
@@ -385,10 +412,11 @@ export async function updateGiveaway(db, input) {
   const presetEmail = input.preset_email !== undefined ? cleanLine(input.preset_email, 200).toLowerCase() : row.preset_email;
   const decoys = input.decoys !== undefined ? cleanBlock(input.decoys) : row.decoys;
   await db.run(
-    `UPDATE giveaways SET title = ?, sponsor = ?, prize = ?, winners_count = ?, scripted = ?, kind = ?, preset_name = ?, preset_email = ?, decoys = ?, updated_at = ? WHERE id = ?`,
+    `UPDATE giveaways SET title = ?, sponsor = ?, sponsor_slug = ?, prize = ?, winners_count = ?, scripted = ?, kind = ?, preset_name = ?, preset_email = ?, decoys = ?, updated_at = ? WHERE id = ?`,
     [
       title,
       extrasOnly || input.sponsor === undefined ? row.sponsor : cleanLine(input.sponsor, 80),
+      extrasOnly || input.sponsor_slug === undefined ? (row.sponsor_slug || "") : cleanLine(input.sponsor_slug, 40),
       extrasOnly || input.prize === undefined ? row.prize : cleanLine(input.prize, 200),
       extrasOnly || input.winners_count === undefined ? Number(row.winners_count) || 1 : clampWinners(input.winners_count),
       kind === "scripted" ? 1 : 0,
