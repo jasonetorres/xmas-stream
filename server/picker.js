@@ -348,8 +348,11 @@ export async function setGiveawayStatus(db, id, status) {
 }
 
 export async function deleteGiveaway(db, id) {
-  const res = await db.run("DELETE FROM giveaways WHERE id = ?", [id]);
-  if (!res.changes) throw new AppError("That giveaway is gone.");
+  const row = await db.get("SELECT id FROM giveaways WHERE id = ?", [id]);
+  if (!row) throw new AppError("That giveaway is gone.");
+  await db.run("DELETE FROM giveaway_winners WHERE giveaway_id = ?", [id]);
+  await db.run("DELETE FROM giveaway_entries WHERE giveaway_id = ?", [id]);
+  await db.run("DELETE FROM giveaways WHERE id = ?", [id]);
 }
 
 export async function removeEntry(db, id) {

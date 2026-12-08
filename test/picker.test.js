@@ -586,3 +586,49 @@ test("multi-winner drawings keep each winner until reset", async (t) => {
   assert.equal(practice.kind, "practice");
   assert.equal(Number(practice.scripted), 0);
 });
+
+test("deleting a drawing removes its entries and winners", async (t) => {
+  const app = await createApp({
+    SESSION_SECRET: "test-secret-test-secret",
+    ADMIN_CODE: "admin-test-code",
+    SPONSOR_CODE: "sponsor-test-code",
+    SQLITE_PATH: ":memory:",
+  });
+  const server = http.createServer((req, res) => app.handle(req, res));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  t.after(async () => {
+    server.close();
+    await app.close();
+  });
+  const origin = { "content-type": "application/x-www-form-urlencoded", origin: base };
+  const login = await fetch(`${base}/admin/login`, { method: "POST", headers: origin, body: "code=admin-test-code", redirect: "manual" });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const post = (path, body) => fetch(`${base}${path}`, { method: "POST", headers: { ...origin, cookie }, body, redirect: "manual" });
+  const created = await post("/admin/giveaways", "title=Throwaway+drawing&winners_count=1");
+  assert.match(created.headers.get("location"), /\/admin\/giveaways\/throwaway-drawing\?saved=created/);
+  const detail = await (await fetch(`${base}/admin/giveaways/throwaway-drawing`, { headers: { cookie } })).text();
+  assert.match(detail, /Delete &#39;Throwaway drawing&#39; and its 0 entries\? This can&#39;t be undone\./);
+  const id = /name="id" value="(\d+)"/.exec(detail)[1];
+  const now = new Date().toISOString();
+  await app.db.run(
+    `INSERT INTO giveaway_entries (giveaway_id, name, email, email_key, ip_hash, flagged, is_dummy, is_practice, created_at)
+     VALUES (?, 'Ada Lovelace', 'ada-throw@example.com', 'ada-throw@example.com', '', 0, 0, 0, ?)`,
+    [id, now]
+  );
+  await app.db.run(
+    `INSERT INTO giveaway_winners (giveaway_id, entry_id, name, email, email_key, status, drawn_at)
+     VALUES (?, NULL, 'Ada L.', 'ada-throw@example.com', 'ada-throw@example.com', 'winner', ?)`,
+    [id, now]
+  );
+  const list = await (await fetch(`${base}/admin/giveaways`, { headers: { cookie } })).text();
+  assert.match(list, /Delete &#39;Throwaway drawing&#39; and its 1 entries\? This can&#39;t be undone\./);
+  const removed = await post("/admin/giveaways/delete", `id=${id}&confirm=yes`);
+  assert.match(removed.headers.get("location"), /\/admin\/giveaways\?saved=deleted$/);
+  const after = await (await fetch(`${base}${removed.headers.get("location")}`, { headers: { cookie } })).text();
+  assert.match(after, /Giveaway deleted\./);
+  assert.doesNotMatch(after, /Throwaway drawing/);
+  assert.equal(await app.db.get("SELECT id FROM giveaways WHERE id = ?", [id]), null);
+  assert.equal(Number((await app.db.get("SELECT COUNT(*) AS n FROM giveaway_entries WHERE giveaway_id = ?", [id])).n), 0);
+  assert.equal(Number((await app.db.get("SELECT COUNT(*) AS n FROM giveaway_winners WHERE giveaway_id = ?", [id])).n), 0);
+});
