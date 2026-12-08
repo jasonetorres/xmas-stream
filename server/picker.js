@@ -274,6 +274,18 @@ export async function updateGiveaway(db, input) {
   const id = Number(input.id);
   const row = await db.get("SELECT * FROM giveaways WHERE id = ?", [id]);
   if (!row) throw new AppError("That giveaway is gone.");
+  if (input.note === "preset") {
+    await db.run(
+      "UPDATE giveaways SET preset_name = ?, preset_email = ?, updated_at = ? WHERE id = ?",
+      [
+        cleanLine(input.preset_name, 80),
+        input.preset_email !== undefined ? cleanLine(input.preset_email, 200).toLowerCase() : row.preset_email,
+        new Date().toISOString(),
+        id,
+      ]
+    );
+    return;
+  }
   const extrasOnly = input.note === "extras";
   const title = extrasOnly ? row.title : cleanLine(input.title, 120);
   if (!extrasOnly && title.length < 2) throw new AppError("Add a title.");
@@ -468,33 +480,37 @@ function onScreen(name) {
 export async function drawPicker(db, slug, { redraw = false } = {}) {
   const giveaway = await giveawayBySlug(db, slug);
   if (!giveaway) throw new AppError("That giveaway is gone.");
+  const kind = giveawayKind(giveaway);
+  const preset = cleanLine(giveaway.preset_name, 80);
+  const guided = (kind === "scripted" || kind === "practice") && Boolean(preset);
   let skipKey = "";
   if (redraw) {
     const current = await db.get(
       "SELECT id, entry_id, email_key FROM giveaway_winners WHERE giveaway_id = ? AND status = 'winner' ORDER BY id DESC LIMIT 1",
       [giveaway.id]
     );
-    if (!current) throw new AppError("Draw a winner before you re-draw.");
-    skipKey = current.email_key || "";
-    await db.run("UPDATE giveaway_winners SET status = 'forfeited' WHERE id = ?", [current.id]);
+    if (!current && !guided) throw new AppError("Draw a winner before you re-draw.");
+    if (current) {
+      skipKey = current.email_key || "";
+      await db.run("UPDATE giveaway_winners SET status = 'forfeited' WHERE id = ?", [current.id]);
+    }
   }
   const taken = await activeWinnerCount(db, giveaway.id);
-  if (!redraw && taken >= Number(giveaway.winners_count)) throw new AppError("Every winner for this drawing is already picked.");
+  if (!redraw && !guided && taken >= Number(giveaway.winners_count)) throw new AppError("Every winner for this drawing is already picked.");
   const now = new Date().toISOString();
-  if (giveawayKind(giveaway) === "scripted") {
-    const preset = cleanLine(giveaway.preset_name, 80);
-    if (!preset) throw new AppError("Type the preset winner before you draw a scripted round.");
+  if (kind === "scripted" && !preset) throw new AppError("Type the preset winner before you draw a scripted round.");
+  if (guided) {
     await db.run(
       `INSERT INTO giveaway_winners (giveaway_id, entry_id, name, email, email_key, status, drawn_at)
        VALUES (?, NULL, ?, ?, ?, 'winner', ?)`,
       [giveaway.id, preset, cleanLine(giveaway.preset_email, 200).toLowerCase(), emailKey(giveaway.preset_email), now]
     );
-    if (taken + 1 >= Number(giveaway.winners_count)) {
+    if (kind === "scripted" && taken + 1 >= Number(giveaway.winners_count)) {
       await db.run("UPDATE giveaways SET status = 'drawn', updated_at = ? WHERE id = ?", [now, giveaway.id]);
     }
     return { giveaway, winner: preset, decoys: await scriptedReel(db, giveaway, preset) };
   }
-  const practice = giveawayKind(giveaway) === "practice";
+  const practice = kind === "practice";
   const blocked = practice ? new Set() : await wonKeys(db);
   const entries = await listEntries(db, giveaway.id);
   const eligible = entries.filter((entry) => entry.email_key !== skipKey && (practice || Number(entry.is_dummy) || !blocked.has(entry.email_key)));
@@ -519,7 +535,7 @@ async function scriptedReel(db, giveaway, winner) {
     [giveaway.id]
   );
   const dummyNames = dummies.map((row) => onScreen(row.name)).filter((name) => name && name !== winner);
-  const custom = String(giveaway.decoys || "").split("\n").map((line) => onScreen(line)).filter((name) => name && name !== winner);
+  const custom = String(giveaway.decoys || "").split("\n").map((line) => line.trim()).filter(Boolean).map((line) => onScreen(line)).filter((name) => name && name !== winner);
   const reel = [...new Set([...dummyNames, ...custom])];
   if (reel.length) return reel.slice(0, 40);
   return STOCK_DECOYS.filter((name) => name !== winner);

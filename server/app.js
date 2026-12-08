@@ -640,7 +640,18 @@ async function drawPickerScreen(req, res, db, config, slug) {
   const entryUrl = entryUrlFor(fresh.slug);
   const qr = await QRCode.toDataURL(entryUrl, { margin: 1, width: 320, color: { dark: "#254f55", light: "#fffbed" } });
   const testSpin = await testSpinInfo(db, fresh);
-  return html(res, 200, renderDrawScreen({ giveaway: fresh, count, qr, reveal, error, entryUrl, testSpin }));
+  const snap = await giveawaySnapshot(db, fresh.slug);
+  return html(res, 200, renderDrawScreen({
+    giveaway: fresh,
+    count,
+    qr,
+    reveal,
+    error,
+    entryUrl,
+    testSpin,
+    names: snap?.names || [],
+    preset: String(fresh.preset_name || "").trim(),
+  }));
 }
 
 async function routePickerAdmin(req, res, url, db, config, session) {
@@ -668,7 +679,7 @@ async function routePickerAdmin(req, res, url, db, config, session) {
         return redirect(res, `/admin/giveaways/${created.slug}?saved=created`);
       } else if (url.pathname === "/admin/giveaways/save") {
         await updateGiveaway(db, fields);
-        note = fields.note === "extras" ? "extras" : "saved";
+        note = fields.note === "extras" ? "extras" : fields.note === "preset" ? "preset" : "saved";
       } else if (url.pathname === "/admin/giveaways/open") {
         await setGiveawayStatus(db, returnId, "open");
         note = "opened";
@@ -717,6 +728,7 @@ const ADMIN_NOTES = {
   created: "Giveaway created.",
   saved: "Title saved.",
   extras: "Extras saved.",
+  preset: "Winner saved.",
   opened: "Entries are open.",
   closed: "Entries are closed.",
   reset: "Winner cleared. You can draw again.",
