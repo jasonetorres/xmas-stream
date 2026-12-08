@@ -50,9 +50,14 @@ const SEED = [
   { slug: "coderabbit-keyboard", title: "Work Louder keyboard from CodeRabbit", sponsor: "CodeRabbit", prize: "Work Louder keyboard", winners_count: 1 },
   { slug: "torc-amazon", title: "$100 Amazon gift cards from Torc", sponsor: "Torc", prize: "Two $100 Amazon gift cards", winners_count: 2 },
   { slug: "renderatl-ticket", title: "All-access RenderATL ticket", sponsor: "RenderATL", prize: "All-access RenderATL ticket", winners_count: 1 },
-  { slug: "special", title: "Special giveaway", sponsor: "", prize: "", winners_count: 1, scripted: 1, kind: "scripted" },
-  { slug: "practice-round", title: "Practice round", sponsor: "", prize: "", winners_count: 1, kind: "practice", status: "open" },
+  { slug: "drawing-2", title: "Giveaway", sponsor: "", prize: "", winners_count: 1, scripted: 1, kind: "scripted" },
+  { slug: "drawing-1", title: "Test drawing", sponsor: "", prize: "", winners_count: 1, kind: "practice", status: "open" },
 ];
+
+export const SLUG_ALIASES = {
+  "practice-round": "drawing-1",
+  special: "drawing-2",
+};
 
 const hits = new Map();
 
@@ -166,9 +171,32 @@ function kindFrom(input) {
   return "normal";
 }
 
+async function renameLegacyGiveaways(db) {
+  const now = new Date().toISOString();
+  const moves = [
+    ["practice-round", "drawing-1", "Practice round", "Test drawing"],
+    ["special", "drawing-2", "Special giveaway", "Giveaway"],
+  ];
+  for (const [from, to, oldTitle, nextTitle] of moves) {
+    const row = await db.get("SELECT id, title FROM giveaways WHERE slug = ?", [from]);
+    if (!row) {
+      const current = await db.get("SELECT id, title FROM giveaways WHERE slug = ?", [to]);
+      if (current && current.title === oldTitle) {
+        await db.run("UPDATE giveaways SET title = ?, updated_at = ? WHERE id = ?", [nextTitle, now, current.id]);
+      }
+      continue;
+    }
+    const taken = await db.get("SELECT id FROM giveaways WHERE slug = ?", [to]);
+    if (taken) continue;
+    const title = row.title === oldTitle ? nextTitle : row.title;
+    await db.run("UPDATE giveaways SET slug = ?, title = ?, updated_at = ? WHERE id = ?", [to, title, now, row.id]);
+  }
+}
+
 export async function seedGiveaways(db) {
   await ensureDummyColumn(db);
   await ensurePracticeColumns(db);
+  await renameLegacyGiveaways(db);
   const now = new Date().toISOString();
   for (const item of SEED) {
     const existing = await db.get("SELECT id FROM giveaways WHERE slug = ?", [item.slug]);
@@ -244,22 +272,27 @@ function cleanBlock(value) {
 
 export async function updateGiveaway(db, input) {
   const id = Number(input.id);
-  const row = await db.get("SELECT id FROM giveaways WHERE id = ?", [id]);
+  const row = await db.get("SELECT * FROM giveaways WHERE id = ?", [id]);
   if (!row) throw new AppError("That giveaway is gone.");
-  const title = cleanLine(input.title, 120);
-  if (title.length < 2) throw new AppError("Add a title.");
+  const extrasOnly = input.note === "extras";
+  const title = extrasOnly ? row.title : cleanLine(input.title, 120);
+  if (!extrasOnly && title.length < 2) throw new AppError("Add a title.");
+  const kind = input.kind !== undefined || input.scripted !== undefined ? kindFrom(input) : giveawayKind(row);
+  const presetName = input.preset_name !== undefined ? cleanLine(input.preset_name, 80) : row.preset_name;
+  const presetEmail = input.preset_email !== undefined ? cleanLine(input.preset_email, 200).toLowerCase() : row.preset_email;
+  const decoys = input.decoys !== undefined ? cleanBlock(input.decoys) : row.decoys;
   await db.run(
     `UPDATE giveaways SET title = ?, sponsor = ?, prize = ?, winners_count = ?, scripted = ?, kind = ?, preset_name = ?, preset_email = ?, decoys = ?, updated_at = ? WHERE id = ?`,
     [
       title,
-      cleanLine(input.sponsor, 80),
-      cleanLine(input.prize, 200),
-      clampWinners(input.winners_count),
-      kindFrom(input) === "scripted" ? 1 : 0,
-      kindFrom(input),
-      cleanLine(input.preset_name, 80),
-      cleanLine(input.preset_email, 200).toLowerCase(),
-      cleanBlock(input.decoys),
+      extrasOnly || input.sponsor === undefined ? row.sponsor : cleanLine(input.sponsor, 80),
+      extrasOnly || input.prize === undefined ? row.prize : cleanLine(input.prize, 200),
+      extrasOnly || input.winners_count === undefined ? Number(row.winners_count) || 1 : clampWinners(input.winners_count),
+      kind === "scripted" ? 1 : 0,
+      kind,
+      presetName,
+      presetEmail,
+      decoys,
       new Date().toISOString(),
       id,
     ]
@@ -279,8 +312,10 @@ export async function deleteGiveaway(db, id) {
 }
 
 export async function removeEntry(db, id) {
+  const row = await db.get("SELECT giveaway_id FROM giveaway_entries WHERE id = ?", [id]);
   const res = await db.run("DELETE FROM giveaway_entries WHERE id = ?", [id]);
   if (!res.changes) throw new AppError("That entry is gone.");
+  return Number(row?.giveaway_id || 0);
 }
 
 export async function listEntries(db, giveawayId) {
@@ -294,6 +329,36 @@ export async function listWinners(db, giveawayId) {
 export async function entryCount(db, giveawayId) {
   const row = await db.get("SELECT COUNT(*) AS n FROM giveaway_entries WHERE giveaway_id = ?", [giveawayId]);
   return Number(row?.n || 0);
+}
+
+export async function giveawaySnapshot(db, slug) {
+  const giveaway = await giveawayBySlug(db, slug);
+  if (!giveaway) return null;
+  const entries = await listEntries(db, giveaway.id);
+  const winners = await listWinners(db, giveaway.id);
+  const current = winners.filter((row) => row.status === "winner" || row.status === "practice").at(-1);
+  return {
+    slug: giveaway.slug,
+    title: giveaway.title,
+    status: giveaway.status,
+    count: entries.length,
+    names: entries.map((entry) => onScreen(entry.name)),
+    winner: current?.name || "",
+  };
+}
+
+export async function giveawayBoard(db) {
+  const open = await openGiveaways(db);
+  const cards = [];
+  for (const giveaway of open) {
+    const snap = await giveawaySnapshot(db, giveaway.slug);
+    cards.push({
+      ...snap,
+      prize: giveaway.prize || "",
+      sponsor: giveaway.sponsor || "",
+    });
+  }
+  return cards;
 }
 
 /** Hidden rehearsal. Practice rounds stay available with live entries. Prize drawings do not. */
