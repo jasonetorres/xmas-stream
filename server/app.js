@@ -62,6 +62,7 @@ import {
   signDeviceEntries,
   listEntries,
   listGiveaways,
+  liveGiveawaySlug,
   openGiveaways,
   removeEntry,
   resetDraw,
@@ -69,13 +70,14 @@ import {
   seedDummyEntries,
   seedGiveaways,
   setGiveawayStatus,
+  setLiveGiveaway,
   SLUG_ALIASES,
   submitEntry,
   testSpinInfo,
   updateGiveaway,
 } from "./picker.js";
 import { drawCredit } from "./brands.js";
-import { entryUrlFor, renderDrawScreen, renderGiveawayAdmin, renderGiveawayDetail, renderPickerEnter } from "./pickerpages.js";
+import { DRAW_VERSION, entryUrlFor, renderDrawScreen, renderGiveawayAdmin, renderGiveawayDetail, renderPickerEnter } from "./pickerpages.js";
 import QRCode from "qrcode";
 import { zipStore } from "./zip.js";
 import {
@@ -518,6 +520,7 @@ async function routeShow(req, res, url, db, config) {
     const credit = drawCredit(sponsors.find((sponsor) => sponsor.slug === snap.sponsorSlug));
     json(res, 200, {
       ...snap,
+      version: DRAW_VERSION,
       formToken: formToken(config.sessionSecret, snap.id, Date.now()),
       sponsorCredit: credit
         ? { name: credit.name, logo: credit.logo, href: credit.href || "", ink: Boolean(credit.ink) }
@@ -530,6 +533,10 @@ async function routeShow(req, res, url, db, config) {
     const slug = canonicalGiveawaySlug(countApi[1]);
     const giveaway = await giveawayBySlug(db, slug);
     json(res, giveaway ? 200 : 404, { count: giveaway ? await entryCount(db, giveaway.id) : 0 });
+    return true;
+  }
+  if (url.pathname === "/api/giveaways/live" && req.method === "GET") {
+    json(res, 200, await liveDrawPayload(db, config));
     return true;
   }
   if (url.pathname === "/draw" || url.pathname.startsWith("/draw/")) {
@@ -673,12 +680,61 @@ async function postPickerEnter(req, res, db, config, slug) {
   }
 }
 
-async function drawPickerScreen(req, res, db, config, slug) {
+async function rememberLive(db, id) {
+  const row = await db.get("SELECT slug FROM giveaways WHERE id = ?", [Number(id)]);
+  if (!row?.slug) throw new AppError("That giveaway is gone.");
+  await setLiveGiveaway(db, row.slug);
+}
+
+const qrCache = new Map();
+
+async function qrData(url) {
+  if (!url) return "";
+  if (qrCache.has(url)) return qrCache.get(url);
+  const qr = await QRCode.toDataURL(url, { margin: 1, width: 320, color: { dark: "#254f55", light: "#fffbed" } });
+  qrCache.set(url, qr);
+  return qr;
+}
+
+async function liveDrawPayload(db, config) {
+  const slug = await liveGiveawaySlug(db);
+  const giveaway = slug ? await giveawayBySlug(db, slug) : null;
+  if (!giveaway) return { active: false, version: DRAW_VERSION };
+  const snap = await giveawaySnapshot(db, giveaway.slug);
+  const sponsors = await listSponsors(db, config.sessionSecret);
+  const credit = drawCredit(sponsors.find((sponsor) => sponsor.slug === snap.sponsorSlug));
+  const entryUrl = entryUrlFor(giveaway.slug);
+  let entryHost = "";
+  let entryPath = `/enter/${giveaway.slug}`;
+  try {
+    const parsed = new URL(entryUrl);
+    entryHost = parsed.host;
+    entryPath = parsed.pathname || entryPath;
+  } catch {
+    entryHost = String(entryUrl).replace(/^https?:\/\//, "").split("/")[0];
+  }
+  const scripted = giveawayKind(giveaway) === "scripted";
+  return {
+    active: true,
+    version: DRAW_VERSION,
+    ...snap,
+    preset: String(giveaway.preset_name || "").trim(),
+    entryHost,
+    entryPath,
+    qr: scripted ? "" : await qrData(entryUrl),
+    sponsorCredit: credit
+      ? { name: credit.name, logo: credit.logo, href: credit.href || "", ink: Boolean(credit.ink) }
+      : null,
+  };
+}
+
+async function drawPickerScreen(req, res, db, config, slug, { follow = false } = {}) {
   const giveaway = await giveawayBySlug(db, slug);
   if (!giveaway) return html(res, 404, renderPickerEnter({ giveaways: [], selected: "", message: "", error: "That drawing isn’t here.", secret: config.sessionSecret }));
   let reveal = null;
   let error = "";
-  if (req.method === "POST") {
+  if (req.method === "POST" && !follow) {
+    await setLiveGiveaway(db, slug);
     const fields = await readForm(req);
     if (fields.reset === "yes") {
       await resetDraw(db, giveaway.id);
@@ -709,6 +765,7 @@ async function drawPickerScreen(req, res, db, config, slug) {
     preset: String(fresh.preset_name || "").trim(),
     winners: snap?.winners || [],
     credit,
+    follow,
   }));
 }
 
@@ -740,7 +797,11 @@ async function routePickerAdmin(req, res, url, db, config, session) {
         note = fields.note === "extras" ? "extras" : fields.note === "preset" ? "preset" : "saved";
       } else if (url.pathname === "/admin/giveaways/open") {
         await setGiveawayStatus(db, returnId, "open");
+        await rememberLive(db, returnId);
         note = "opened";
+      } else if (url.pathname === "/admin/giveaways/show") {
+        await rememberLive(db, returnId);
+        note = "shown";
       } else if (url.pathname === "/admin/giveaways/close") {
         await setGiveawayStatus(db, returnId, "closed");
         note = "closed";
@@ -759,6 +820,7 @@ async function routePickerAdmin(req, res, url, db, config, session) {
         note = "cleared";
       } else if (url.pathname === "/admin/giveaways/reset") {
         await resetDraw(db, returnId);
+        await rememberLive(db, returnId);
         note = "reset";
       } else throw new AppError("That page isn’t here.", 404);
     } catch (err) {
@@ -791,6 +853,7 @@ const ADMIN_NOTES = {
   opened: "Entries are open.",
   closed: "Entries are closed.",
   reset: "Winner cleared. You can draw again.",
+  shown: "This drawing is on the draw screen.",
   seeded: "Sample names added.",
   cleared: "Sample names removed.",
   removed: "Entry removed.",
@@ -865,6 +928,28 @@ async function routeDraw(req, res, url, db, config) {
       if (!(err instanceof AppError)) throw err;
       return json(res, err.status || 400, { error: err.message });
     }
+  }
+  if (url.pathname === "/draw" && req.method === "GET") {
+    const slug = await liveGiveawaySlug(db);
+    const giveaway = slug ? await giveawayBySlug(db, slug) : null;
+    if (!giveaway) {
+      return html(res, 200, renderDrawScreen({
+        giveaway: { slug: "", title: "", status: "draft", winners_count: 1, prize: "", kind: "normal", preset_name: "" },
+        count: 0,
+        qr: "",
+        reveal: null,
+        error: "",
+        entryUrl: entryUrlFor("waiting"),
+        testSpin: { allowed: false, dummies: [], reel: [], record: false },
+        names: [],
+        preset: "",
+        winners: [],
+        credit: null,
+        follow: true,
+        idle: true,
+      }));
+    }
+    return drawPickerScreen(req, res, db, config, giveaway.slug, { follow: true });
   }
   const pickerDraw = url.pathname.match(/^\/draw\/([a-z0-9-]+)$/);
   if (pickerDraw && pickerDraw[1] !== "card") {

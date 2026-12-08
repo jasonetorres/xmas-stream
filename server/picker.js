@@ -351,6 +351,22 @@ export async function giveawayBySlug(db, slug) {
   return db.get("SELECT * FROM giveaways WHERE slug = ?", [slug]);
 }
 
+const LIVE_KEY = "live_giveaway";
+
+export async function setLiveGiveaway(db, slug) {
+  const clean = String(slug || "").trim();
+  if (!clean) return;
+  await db.run(
+    "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    [LIVE_KEY, clean]
+  );
+}
+
+export async function liveGiveawaySlug(db) {
+  const row = await db.get("SELECT value FROM settings WHERE key = ?", [LIVE_KEY]);
+  return String(row?.value || "");
+}
+
 async function uniqueSlug(db, title) {
   const base = slugify(title);
   let slug = base;

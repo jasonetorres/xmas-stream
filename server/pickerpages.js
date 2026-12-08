@@ -1,4 +1,6 @@
 import { drawCredit } from "./brands.js";
+
+export const DRAW_VERSION = "draw-live-1";
 import { formToken, giveawayKind, giveawayPrizeLine } from "./picker.js";
 import { siteUrl } from "./campaign.js";
 
@@ -98,7 +100,12 @@ body.stage { position:relative; overflow:hidden; height:100vh; height:100dvh; }
 .gone { position:fixed; inset:0; z-index:9; display:flex; align-items:center; justify-content:center; margin:0; padding:48px; text-align:center; font-size:42px; font-weight:700; }
 .gone[hidden] { display:none; }
 #confetti { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+#show { display:flex; flex-direction:column; gap:36px; min-height:0; }
+#show[hidden], #idle[hidden] { display:none; }
+#idle { text-align:center; }
+#idle h1 { margin:0; }
 .controls { position:fixed; left:50%; bottom:4vh; transform:translateX(-50%); display:flex; gap:8px; align-items:center; margin:0; padding:8px 14px; border-radius:999px; background:#fffbed; border:2px solid var(--line); opacity:0; pointer-events:none; z-index:6; }
+.controls[hidden] { display:none; }
 body.stage:hover .controls, .controls.on { opacity:1; pointer-events:auto; }
 #spin-hotspot { position:fixed; top:0; right:0; width:28px; height:28px; padding:0; border:0; background:transparent; opacity:0; cursor:pointer; z-index:7; }
 #spin-overlay { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:#254f55cc; z-index:8; }
@@ -403,7 +410,7 @@ function presentedLine(credit) {
   return `<p class="presented" id="presented"><span class="credit">Presented by</span>${pill}</p>`;
 }
 
-export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl, testSpin, names = [], preset = "", winners = [], credit = null }) {
+export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl, testSpin, names = [], preset = "", winners = [], credit = null, follow = false, idle = false }) {
   let entryHost = "";
   let entryPath = `/enter/${giveaway.slug}`;
   try {
@@ -427,6 +434,8 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
   const qrBlock = `<div class="qr-open" id="qr-open"${accepting ? "" : " hidden"}><div class="qr-fit">${qrImage}</div><p class="url" id="entry-link"><span class="host">${esc(entryHost)}</span><span class="path">${esc(entryPath)}</span></p></div><p class="closed" id="qr-closed"${accepting ? " hidden" : ""}>Entries closed</p>`;
   const body = `<p class="gone" id="draw-gone" hidden>This drawing isn’t here. It may have been renamed or deleted.</p>
     <div class="stage-fit" id="stage"><div class="board" id="board">
+      <div id="idle"${idle ? "" : " hidden"}><h1>Next giveaway coming up</h1></div>
+      <div id="show"${idle ? " hidden" : ""}>
       <h1 id="draw-title">${esc(giveaway.title)}</h1>
       ${presentedLine(credit)}
       <div class="cards">
@@ -443,8 +452,9 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
         <div class="count-card"><p class="count" id="count">${count} ${count === 1 ? "entry" : "entries"}</p></div>
       </aside>
       </div>
+      </div>
     </div></div>
-    <div class="controls" id="controls">
+    <div class="controls" id="controls"${idle ? " hidden" : ""}>
       ${error ? `<p class="banner">${esc(error)}</p>` : ""}
       <form method="post" action="/draw/${esc(giveaway.slug)}"><button class="btn" type="submit">Draw</button> <button class="btn ghost" name="redraw" value="yes" type="submit">Redraw</button> <button class="btn ghost" name="reset" value="yes" type="submit">Reset</button></form>
       <button class="btn ghost" type="button" id="snow-toggle">Full snow</button>
@@ -452,7 +462,11 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
     <button id="spin-hotspot" type="button"></button>
     <div id="spin-overlay" hidden><div id="spin-panel">${spinPanel}</div></div>
     <script>
-      const boot = ${JSON.stringify({ names: names.slice(0, 40), preset, revealWinner: reveal?.winner || "", revealReel: reelNames, place, total, winners, accepting: kind !== "scripted" })};
+      const boot = ${JSON.stringify({ names: names.slice(0, 40), preset, revealWinner: reveal?.winner || "", revealReel: reelNames, place, total, winners, accepting: kind !== "scripted", slug: giveaway.slug || "" })};
+      const follow = ${follow ? "true" : "false"};
+      const drawVersion = ${JSON.stringify(DRAW_VERSION)};
+      let currentSlug = boot.slug;
+      let spinStarted = 0;
       const board = document.getElementById("board");
       const stage = document.getElementById("stage");
       function fit(){
@@ -483,6 +497,7 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
         if (!winner || (window.spinBusy && spinningFor === winner)) return;
         spinningFor = winner;
         window.spinBusy = true;
+        spinStarted = Date.now();
         document.getElementById("reel").classList.remove("revealed");
         banner.hidden = true;
         banner.textContent = "";
@@ -602,7 +617,21 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
       }
       function applyState(data){
         applyChrome(data);
+        const host = document.querySelector("#entry-link .host");
+        const path = document.querySelector("#entry-link .path");
+        if (host && data.entryHost) host.textContent = data.entryHost;
+        if (path && data.entryPath) path.textContent = data.entryPath;
+        const qrImage = document.getElementById("qr-image");
+        if (qrImage && data.qr && qrImage.getAttribute("src") !== data.qr) qrImage.setAttribute("src", data.qr);
         const latest = (data.winners || []).slice(-1)[0] || "";
+        if (!latest && revealedName) {
+          revealedName = "";
+          banner.hidden = true;
+          banner.textContent = "";
+          const reel = document.getElementById("reel");
+          if (reel) reel.classList.remove("revealed");
+          show(roster, cursor);
+        }
         if (latest && latest !== revealedName && latest !== spinningFor) {
           boot.place = (data.winners || []).length || boot.place;
           boot.total = Number(data.winnersCount) || boot.total;
@@ -618,20 +647,79 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
         if (gone) gone.hidden = false;
         if (board) board.hidden = true;
       }
-      async function pull(){
-        try {
-          const res = await fetch("/api/giveaways/${esc(giveaway.slug)}/state?t=" + Date.now(), { cache: "no-store" });
-          if (res.status === 404) { showGone(); return; }
-          if (!res.ok) return;
-          const data = await res.json();
-          if (data.slug && data.slug !== "${esc(giveaway.slug)}") { showGone(); return; }
-          if (window.spinBusy) { queued = data; return; }
-          applyState(data);
-        } catch (e) {}
+      function showIdle() {
+        const idle = document.getElementById("idle");
+        const show = document.getElementById("show");
+        const controls = document.getElementById("controls");
+        if (idle) idle.hidden = false;
+        if (show) show.hidden = true;
+        if (controls) controls.hidden = true;
+        const gone = document.getElementById("draw-gone");
+        if (gone) gone.hidden = true;
+        if (board) board.hidden = false;
       }
-      setInterval(pull, 2000);
+      function showLive() {
+        const idle = document.getElementById("idle");
+        const show = document.getElementById("show");
+        const controls = document.getElementById("controls");
+        if (idle) idle.hidden = true;
+        if (show) show.hidden = false;
+        if (controls) controls.hidden = false;
+        const gone = document.getElementById("draw-gone");
+        if (gone) gone.hidden = true;
+        if (board) board.hidden = false;
+      }
+      function adopt(data) {
+        currentSlug = data.slug || "";
+        boot.preset = data.preset || "";
+        spinState.preset = data.preset || "";
+        boot.total = Number(data.winnersCount) || 1;
+        boot.place = (data.winners || []).length || 0;
+        revealedName = (data.winners || []).slice(-1)[0] || "";
+        spinningFor = "";
+        window.spinBusy = false;
+        applyState(data);
+        roster = (data.names || []).filter(function (name) { return name && name !== revealedName; }).slice(0, 40);
+        const reel = document.getElementById("reel");
+        const drawForm = document.querySelector("#controls form");
+        if (drawForm && currentSlug) drawForm.action = "/draw/" + currentSlug;
+        if (revealedName) {
+          if (reel) reel.classList.add("revealed");
+          prev.textContent = "";
+          next.textContent = "";
+          now.textContent = revealedName;
+          banner.textContent = boot.total > 1 ? "Winner " + (boot.place || 1) + " of " + boot.total : "Winner!";
+          banner.hidden = false;
+        } else {
+          if (reel) reel.classList.remove("revealed");
+          banner.hidden = true;
+          banner.textContent = "";
+          show(roster, 0);
+        }
+      }
+      async function pull() {
+        const endpoint = follow ? "/api/giveaways/live" : "/api/giveaways/" + encodeURIComponent(currentSlug) + "/state";
+        const res = await fetch(endpoint + "?t=" + Date.now(), { cache: "no-store", headers: { "cache-control": "no-cache", "pragma": "no-cache" }, signal: AbortSignal.timeout(8000) });
+        if (!res.ok) {
+          if (!follow && res.status === 404) showGone();
+          return;
+        }
+        const data = await res.json();
+        if (data.version && data.version !== drawVersion) { location.reload(); return; }
+        if (follow && !data.active) { showIdle(); currentSlug = ""; return; }
+        if (follow) showLive();
+        if (!follow && board && board.hidden) { board.hidden = false; const gone = document.getElementById("draw-gone"); if (gone) gone.hidden = true; }
+        if (follow && data.slug && data.slug !== currentSlug) { adopt(data); return; }
+        if (window.spinBusy && Date.now() - spinStarted < 20000) { queued = data; return; }
+        if (window.spinBusy) window.spinBusy = false;
+        applyState(data);
+      }
+      function arm() { setTimeout(function () { pull().catch(function () {}).then(arm); }, 2000); }
+      document.addEventListener("visibilitychange", function () { if (!document.hidden) pull().catch(function () {}); });
+      window.addEventListener("focus", function () { pull().catch(function () {}); });
+      arm();
       if (boot.revealWinner) window.runDrawSpin(boot.revealWinner, boot.revealReel);
-      else pull();
+      else pull().catch(function () {});
     </script>`;
   return page(giveaway.title, body, { stage: true });
 }
@@ -656,6 +744,25 @@ function deleteControl(giveaway, count) {
   return `<form method="post" action="/admin/giveaways/delete" data-confirm="${esc(message)}" onsubmit="return confirm(this.dataset.confirm)"><input type="hidden" name="id" value="${giveaway.id}"><input type="hidden" name="confirm" value="yes"><button class="btn ghost" type="submit">Delete</button></form>`;
 }
 
+function drawScreenBox(extra) {
+  const url = `${siteUrl}/draw`;
+  return `<section class="step" id="draw-screen">
+      <h2>Draw screen</h2>
+      <p class="note">Use this one address as the VideoRC browser source. Leave that window open. It follows the drawing you open, show, draw, or reset.</p>
+      <p class="row"><input id="draw-url" readonly value="${esc(url)}"><button class="btn" type="button" id="copy-draw">Copy</button> <a class="btn big" href="/draw" target="_blank" rel="noopener">Open draw screen</a></p>
+      ${extra || ""}
+    </section>
+    <script>
+      const copyDraw = document.getElementById("copy-draw");
+      if (copyDraw) copyDraw.onclick = function () {
+        const field = document.getElementById("draw-url");
+        const text = field ? field.value : "";
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text);
+        else if (field) { field.select(); document.execCommand("copy"); }
+      };
+    </script>`;
+}
+
 export function renderGiveawayAdmin({ giveaways, sponsors = [], flash }) {
   const rows = (giveaways || []).map((giveaway) => `<article class="card pick" data-slug="${esc(giveaway.slug)}">
       <a class="pick-link" href="/admin/giveaways/${esc(giveaway.slug)}">
@@ -669,6 +776,7 @@ export function renderGiveawayAdmin({ giveaways, sponsors = [], flash }) {
     </article>`).join("");
   const body = `<div class="wrap"><p><a href="/admin">Back to the desk</a></p><h1>Giveaways</h1>
     ${toast(flash)}
+    ${drawScreenBox("")}
     <article class="card"><h2>New giveaway</h2>
       <form method="post" action="/admin/giveaways">
         <label>Title<input name="title" required maxlength="120"></label>
@@ -759,7 +867,7 @@ export function renderGiveawayDetail({ giveaway, entries, sponsors = [], flash, 
         <label>Winner to land on, optional<input name="preset_name" maxlength="80" value="${esc(giveaway.preset_name)}"></label>
         <button class="btn" type="submit">Save winner</button>
       </form>
-      <p class="row"><a class="btn big" href="/draw/${esc(giveaway.slug)}" target="_blank" rel="noopener">Open draw screen</a></p>
+      ${drawScreenBox(`<form method="post" action="/admin/giveaways/show"><input type="hidden" name="id" value="${giveaway.id}"><button class="btn" type="submit">Show this drawing</button></form>`)}
       <form method="post" action="/draw/${esc(giveaway.slug)}" target="_blank"><button class="btn" type="submit">Draw winner</button></form>
     </section>
     <section class="step">
