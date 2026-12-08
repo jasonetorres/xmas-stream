@@ -52,7 +52,9 @@ import {
   deviceCookie,
   entryStillThere,
   giveawayBoard,
+  acceptsPublicEntries,
   giveawayBySlug,
+  giveawayKind,
   giveawaySnapshot,
   liveDeviceEntries,
   signDeviceEntries,
@@ -390,15 +392,26 @@ async function routeShow(req, res, url, db, config) {
     return true;
   }
   if ((url.pathname === "/enter" || enterOne) && req.method === "GET") {
-    const open = await openGiveaways(db);
-    const selected = enterOne ? enterOne[1] : "";
-    const visible = selected ? open.filter((giveaway) => giveaway.slug === selected) : open;
+    const selected = enterOne ? canonicalGiveawaySlug(enterOne[1]) : "";
+    let error = url.searchParams.get("error") || "";
+    let visible;
+    if (selected) {
+      const giveaway = await giveawayBySlug(db, selected);
+      if (!giveaway) {
+        visible = [];
+        if (!error) error = "That drawing isn’t here.";
+      } else {
+        visible = acceptsPublicEntries(giveaway) ? [giveaway] : [];
+      }
+    } else {
+      visible = await openGiveaways(db);
+    }
     const remembered = await liveDeviceEntries(db, config.sessionSecret, readCookie(req, "giveaway_device"));
     html(res, 200, renderPickerEnter({
-      giveaways: visible.length || !selected ? visible : [],
+      giveaways: visible,
       selected,
       message: "",
-      error: url.searchParams.get("error") || "",
+      error,
       secret: config.sessionSecret,
       enteredIds: Object.keys(remembered).map(Number),
       remembered,
@@ -778,7 +791,7 @@ async function renderGiveawayDetailPage(res, db, config, slug, url) {
   const entries = await listEntries(db, giveaway.id);
   const snap = await giveawaySnapshot(db, giveaway.slug);
   const entryUrl = entryUrlFor(giveaway.slug);
-  const qr = Number(giveaway.scripted) || giveaway.kind === "scripted"
+  const qr = giveawayKind(giveaway) === "scripted"
     ? ""
     : await QRCode.toDataURL(entryUrl, { margin: 1, width: 280, color: { dark: "#254f55", light: "#fffbed" } });
   return html(res, 200, renderGiveawayDetail({

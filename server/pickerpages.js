@@ -85,6 +85,9 @@ body.stage { overflow:hidden; height:100vh; }
 .reel.revealed .slot.prev, .reel.revealed .slot.next { opacity:0; height:0; min-height:0; overflow:hidden; margin:0; padding:0; }
 .reel.revealed .win-flag { margin:0 0 40px; }
 .win-flag[hidden] { display:none; }
+.board[hidden] { display:none; }
+.gone { position:fixed; inset:0; z-index:9; display:flex; align-items:center; justify-content:center; margin:0; padding:48px; text-align:center; font-size:42px; font-weight:700; }
+.gone[hidden] { display:none; }
 #confetti { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 .controls { position:fixed; left:50%; bottom:4vh; transform:translateX(-50%); display:flex; gap:8px; align-items:center; margin:0; padding:8px 14px; border-radius:999px; background:#fffbed; border:2px solid var(--line); opacity:0; pointer-events:none; z-index:6; }
 body.stage:hover .controls, .controls.on { opacity:1; pointer-events:auto; }
@@ -119,7 +122,8 @@ function when(iso) {
 export function renderPickerEnter({ giveaways, selected, message, error, secret, enteredIds = [], remembered = {}, justSaved = "" }) {
   const openedAt = Date.now();
   const entered = new Set(enteredIds.map(Number));
-  const flash = error ? `<p class="banner">${esc(error)}</p>` : message ? `<p class="banner">${esc(message)}</p>` : "";
+  const missing = error === "That drawing isn’t here.";
+  const flash = missing ? "" : error ? `<p class="banner">${esc(error)}</p>` : message ? `<p class="banner">${esc(message)}</p>` : "";
   const rules = `<p class="note">No purchase necessary. Open to US residents only. One win per person across the whole stream. You must be 18 or older.</p>`;
   const cards = (giveaways || []).map((giveaway) => {
     const token = formToken(secret, giveaway.id, openedAt);
@@ -157,7 +161,8 @@ export function renderPickerEnter({ giveaways, selected, message, error, secret,
     ${rules}
     ${flash}
     <div id="cards">${cards}</div>
-    <p class="card" id="empty" ${cards ? "hidden" : ""}><b>No drawing open right now, stay tuned.</b></p>
+    <p class="card" id="missing" ${missing ? "" : "hidden"}><b>That drawing isn’t here.</b></p>
+    <p class="card" id="empty" ${cards || missing ? "hidden" : ""}><b>No drawing open right now, stay tuned.</b></p>
     <p class="note"><a href="/rules">Official rules</a></p></div>
     <script>
       const selected = ${JSON.stringify(selected || "")};
@@ -172,12 +177,29 @@ export function renderPickerEnter({ giveaways, selected, message, error, secret,
           if (map[id]) input.value = String(map[id]);
         });
       } catch (e) {}
+      function showMissing(){
+        document.querySelectorAll("[data-giveaway]").forEach((card) => card.remove());
+        const empty = document.getElementById("empty");
+        if (empty) empty.hidden = true;
+        const missing = document.getElementById("missing");
+        if (missing) missing.hidden = false;
+      }
       async function pull(){
         try {
+          if (selected) {
+            const one = await fetch("/api/giveaways/" + encodeURIComponent(selected) + "/state?t=" + Date.now(), { cache: "no-store" });
+            if (one.status === 404) { showMissing(); return; }
+            if (one.ok) {
+              const row = await one.json();
+              const card = document.querySelector('[data-giveaway="' + selected + '"]');
+              if (row.accepting && !card) { location.reload(); return; }
+              if (row.accepting === false && card) card.remove();
+            }
+          }
           const res = await fetch("/api/giveaways/board?t=" + Date.now(), { cache: "no-store" });
+          if (!res.ok) return;
           const data = await res.json();
           const rows = data.giveaways || [];
-          const seen = new Set(rows.map((row) => row.slug));
           document.querySelectorAll("[data-giveaway]").forEach((card) => {
             const slug = card.getAttribute("data-giveaway");
             const row = rows.find((item) => item.slug === slug);
@@ -194,12 +216,16 @@ export function renderPickerEnter({ giveaways, selected, message, error, secret,
             const winner = card.querySelector("[data-winner]");
             if (winner) winner.textContent = row.winner ? "Winner: " + row.winner : "";
           });
-          if (rows.some((row) => !document.querySelector('[data-giveaway="' + row.slug + '"]') && (!selected || row.slug === selected))) location.reload();
+          if (rows.some((row) => row.accepting !== false && !document.querySelector('[data-giveaway="' + row.slug + '"]') && (!selected || row.slug === selected))) location.reload();
           const empty = document.getElementById("empty");
-          if (empty) empty.hidden = Boolean(document.querySelector("[data-giveaway]"));
+          const missing = document.getElementById("missing");
+          const hasCard = Boolean(document.querySelector("[data-giveaway]"));
+          if (empty) empty.hidden = hasCard || (missing && !missing.hidden);
+          if (missing && hasCard) missing.hidden = true;
         } catch (e) {}
       }
-      setInterval(pull, 2000);
+      pull();
+      setInterval(pull, 1000);
     </script>`;
   return page("Enter the drawing", body);
 }
@@ -254,7 +280,8 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
   const qrImage = kind === "scripted" ? "" : `<img class="qr" id="qr-image" alt="QR code for the entry page" src="${esc(qr)}"${accepting ? "" : " hidden"}>`;
   const prettyUrl = esc(shortUrl).replace("/enter/", "<br>/enter/");
   const qrBlock = `${qrImage}<p class="url" id="entry-link"${accepting ? "" : " hidden"}>${prettyUrl}</p><p class="closed" id="qr-closed"${accepting ? " hidden" : ""}>Entries closed</p>`;
-  const body = `<div class="board" id="board">
+  const body = `<p class="gone" id="draw-gone" hidden>This drawing isn’t here. It may have been renamed or deleted.</p>
+    <div class="board" id="board">
       <h1 id="draw-title">${esc(giveaway.title)}</h1>
       ${presentedLine(credit)}
       <div class="cards">
@@ -399,17 +426,25 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
         if (qrClosed) qrClosed.hidden = showCode;
         if (data.winnersCount) boot.total = Number(data.winnersCount) || boot.total;
       }
+      function showGone(){
+        const gone = document.getElementById("draw-gone");
+        if (gone) gone.hidden = false;
+        if (board) board.hidden = true;
+      }
       async function pull(){
         try {
           const res = await fetch("/api/giveaways/${esc(giveaway.slug)}/state?t=" + Date.now(), { cache: "no-store" });
+          if (res.status === 404) { showGone(); return; }
           if (!res.ok) return;
           const data = await res.json();
+          if (data.slug && data.slug !== "${esc(giveaway.slug)}") { showGone(); return; }
           if (window.spinBusy) { queued = data; return; }
           applyState(data);
         } catch (e) {}
       }
       setInterval(pull, 2000);
       if (boot.revealWinner) window.runDrawSpin(boot.revealWinner, boot.revealReel);
+      else pull();
     </script>`;
   return page(giveaway.title, body, { stage: true });
 }
