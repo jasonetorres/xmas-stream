@@ -59,23 +59,31 @@ summary { cursor:pointer; font-weight:700; }
 #names, #winner-line { max-width:18ch; margin:8px auto; color:var(--muted); }
 table { width:100%; border-collapse:collapse; margin-top:8px; }
 td, th { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:top; font-size:0.92rem; }
-body.stage { overflow:hidden; height:100vh; }
-.board { width:1920px; height:1080px; position:absolute; left:50%; top:50%; display:flex; flex-direction:column; justify-content:center; align-items:stretch; gap:40px; padding:43px 64px; box-sizing:border-box; }
+body.stage { position:relative; overflow:hidden; height:100vh; height:100dvh; }
+.stage-fit { position:absolute; left:50%; top:50%; width:1920px; height:1080px; transform-origin:center center; transform:translate(-50%, -50%) scale(1); }
+.board { width:1920px; height:1080px; display:flex; flex-direction:column; justify-content:center; align-items:stretch; gap:36px; padding:48px 80px; box-sizing:border-box; }
 .board h1 { margin:0; font-size:84px; line-height:1.05; text-align:center; max-width:none; }
-.cards { display:grid; grid-template-columns:1fr 520px; gap:40px; height:660px; min-height:0; }
+.cards { display:grid; grid-template-columns:minmax(0, 1fr) 520px; gap:40px; height:660px; min-height:0; align-items:stretch; }
 .presented { display:flex; align-items:center; justify-content:center; gap:14px; margin:0; min-height:72px; }
 .presented[hidden] { display:none; }
 .presented .credit { font-size:18px; letter-spacing:.12em; text-transform:uppercase; color:var(--gold); font-weight:700; }
 .logo-pill { display:inline-flex; align-items:center; justify-content:center; height:64px; max-width:280px; padding:8px 16px; border-radius:18px; background:#fff; border:2px solid var(--line); }
 .logo-pill.ink { background:#254f55; border-color:#254f55; }
 .logo-pill img { display:block; max-height:44px; max-width:240px; width:auto; height:auto; }
-.reel { position:relative; height:100%; min-height:0; overflow:hidden; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; border-radius:40px; background:#fffbedcc; border:3px solid var(--line); box-shadow:0 10px 0 #254f5514; }
-.rail { height:100%; min-height:0; display:flex; flex-direction:column; justify-content:space-between; gap:28px; }
-.qr-card, .count-card { border-radius:36px; background:#fffbed; border:3px solid #fbd475; text-align:center; box-shadow:0 8px 0 #254f5512; }
-.qr-card { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:28px 24px 20px; }
-.qr-card img.qr { width:100%; height:auto; max-height:100%; object-fit:contain; background:#fff; border-radius:24px; padding:12px; box-sizing:border-box; }
-.qr-card .url { margin:16px 0 0; font-size:22px; line-height:1.3; }
+.reel { position:relative; height:100%; min-height:0; overflow:hidden; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; border-radius:40px; background:#fffbedcc; border:3px solid var(--line); box-shadow:0 10px 0 #254f5514; box-sizing:border-box; }
+.rail { height:100%; min-height:0; display:flex; flex-direction:column; gap:32px; }
+.qr-card, .count-card { border-radius:36px; background:#fffbed; border:3px solid #fbd475; text-align:center; box-shadow:0 8px 0 #254f5512; box-sizing:border-box; }
+.qr-card { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; align-items:stretch; justify-content:center; padding:32px; overflow:hidden; }
+.qr-open { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; align-items:stretch; gap:16px; }
+.qr-open[hidden] { display:none; }
+.qr-fit { flex:1 1 auto; min-height:0; min-width:0; width:100%; display:grid; place-items:center; overflow:hidden; container-type:size; }
+.qr-card img.qr { width:min(100cqw, 100cqh); height:min(100cqw, 100cqh); max-width:100%; max-height:100%; aspect-ratio:1; object-fit:contain; background:#fff; border-radius:20px; padding:16px; box-sizing:border-box; display:block; }
+.qr-card .url { margin:0; flex:0 0 auto; min-width:0; width:100%; display:flex; flex-direction:column; align-items:center; gap:4px; }
+.qr-card .host, .qr-card .path { display:block; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:1.15; }
+.qr-card .host { font-size:16px; color:var(--muted); }
+.qr-card .path { font-size:30px; font-weight:700; }
 .qr-card .closed { margin:0; font-size:42px; font-weight:700; }
+.qr-card .closed[hidden] { display:none; }
 .count-card { flex:0 0 auto; padding:28px 20px; }
 .count-card .count { margin:0; font-size:42px; font-weight:700; color:var(--gold); }
 .slot { width:100%; line-height:1.05; }
@@ -396,7 +404,15 @@ function presentedLine(credit) {
 }
 
 export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl, testSpin, names = [], preset = "", winners = [], credit = null }) {
-  const shortUrl = entryUrl.replace(/^https?:\/\//, "");
+  let entryHost = "";
+  let entryPath = `/enter/${giveaway.slug}`;
+  try {
+    const parsed = new URL(entryUrl);
+    entryHost = parsed.host;
+    entryPath = parsed.pathname || entryPath;
+  } catch {
+    entryHost = String(entryUrl || "").replace(/^https?:\/\//, "").split("/")[0];
+  }
   const reelNames = reveal ? [...(reveal.decoys || []), reveal.winner] : [];
   const rehearsal = testSpin || { allowed: false, dummies: [], reel: [], record: false };
   const spinPanel = rehearsal.allowed
@@ -407,11 +423,10 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
   const place = reveal?.place || winners.length || 0;
   const prizeLine = giveawayPrizeLine(giveaway);
   const accepting = giveaway.status === "open" && kind !== "scripted";
-  const qrImage = kind === "scripted" ? "" : `<img class="qr" id="qr-image" alt="QR code for the entry page" src="${esc(qr)}"${accepting ? "" : " hidden"}>`;
-  const prettyUrl = esc(shortUrl).replace("/enter/", "<br>/enter/");
-  const qrBlock = `${qrImage}<p class="url" id="entry-link"${accepting ? "" : " hidden"}>${prettyUrl}</p><p class="closed" id="qr-closed"${accepting ? " hidden" : ""}>Entries closed</p>`;
+  const qrImage = kind === "scripted" ? "" : `<img class="qr" id="qr-image" alt="QR code for the entry page" src="${esc(qr)}">`;
+  const qrBlock = `<div class="qr-open" id="qr-open"${accepting ? "" : " hidden"}><div class="qr-fit">${qrImage}</div><p class="url" id="entry-link"><span class="host">${esc(entryHost)}</span><span class="path">${esc(entryPath)}</span></p></div><p class="closed" id="qr-closed"${accepting ? " hidden" : ""}>Entries closed</p>`;
   const body = `<p class="gone" id="draw-gone" hidden>This drawing isn’t here. It may have been renamed or deleted.</p>
-    <div class="board" id="board">
+    <div class="stage-fit" id="stage"><div class="board" id="board">
       <h1 id="draw-title">${esc(giveaway.title)}</h1>
       ${presentedLine(credit)}
       <div class="cards">
@@ -428,7 +443,7 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
         <div class="count-card"><p class="count" id="count">${count} ${count === 1 ? "entry" : "entries"}</p></div>
       </aside>
       </div>
-    </div>
+    </div></div>
     <div class="controls" id="controls">
       ${error ? `<p class="banner">${esc(error)}</p>` : ""}
       <form method="post" action="/draw/${esc(giveaway.slug)}"><button class="btn" type="submit">Draw</button> <button class="btn ghost" name="redraw" value="yes" type="submit">Redraw</button> <button class="btn ghost" name="reset" value="yes" type="submit">Reset</button></form>
@@ -439,7 +454,11 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
     <script>
       const boot = ${JSON.stringify({ names: names.slice(0, 40), preset, revealWinner: reveal?.winner || "", revealReel: reelNames, place, total, winners, accepting: kind !== "scripted" })};
       const board = document.getElementById("board");
-      function fit(){ const scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080); board.style.transform = "translate(-50%, -50%) scale(" + scale + ")"; }
+      const stage = document.getElementById("stage");
+      function fit(){
+        const scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+        if (stage) stage.style.transform = "translate(-50%, -50%) scale(" + scale + ")";
+      }
       fit();
       window.addEventListener("resize", fit);
       const prev = document.getElementById("reel-prev");
@@ -575,11 +594,9 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
         const count = document.getElementById("count");
         if (count) count.textContent = n + " " + (n === 1 ? "entry" : "entries");
         const showCode = data.accepting === true;
-        const qrImage = document.getElementById("qr-image");
-        const entryLink = document.getElementById("entry-link");
+        const qrOpen = document.getElementById("qr-open");
         const qrClosed = document.getElementById("qr-closed");
-        if (qrImage) qrImage.hidden = !showCode;
-        if (entryLink) entryLink.hidden = !showCode;
+        if (qrOpen) qrOpen.hidden = !showCode;
         if (qrClosed) qrClosed.hidden = showCode;
         if (data.winnersCount) boot.total = Number(data.winnersCount) || boot.total;
       }
