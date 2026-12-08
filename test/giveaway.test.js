@@ -44,7 +44,7 @@ test("ticker, rules, entry, and draw stay inside the stream rules", async (t) =>
   assert.match(rulesText, /minimum age still needs your sign-off/);
   assert.match(rulesText, /72 hours/);
   assert.match(rulesText, /jason\.torres@jetbrains\.com/);
-  assert.match(rulesText, /New MacBook Pro/);
+  assert.match(rulesText, /Brand-new 15-inch MacBook Air/);
   assert.match(rulesText, /<b>Apple Mac mini \(M6\)<\/b> from Mux<br><span class="note">12-core M6 · 32GB RAM · 512GB SSD<\/span>/);
   assert.doesNotMatch(rulesText, /gear bundle/i);
   assert.doesNotMatch(rulesText, /Infinite Red|\$350/);
@@ -124,7 +124,7 @@ test("ticker, rules, entry, and draw stay inside the stream rules", async (t) =>
   const desk = await fetch(`${base}/admin`, { headers: { cookie } });
   const deskText = await desk.text();
   assert.match(deskText, /Giveaway entries/);
-  assert.match(deskText, /New MacBook Pro: 0 in the pool/);
+  assert.match(deskText, /Brand-new 15-inch MacBook Air: 0 in the pool/);
   assert.match(deskText, /Nintendo Switch 2: 1 in the pool/);
   const next = await fetch(`${base}/draw`, {
     method: "POST",

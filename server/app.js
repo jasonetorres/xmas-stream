@@ -10,6 +10,7 @@ import {
   book,
   deleteSponsor,
   confirmKunal,
+  confirmLaravel,
   confirmLuke,
   confirmMux,
   confirmRenderAtl,
@@ -200,6 +201,7 @@ export async function createApp(env = {}) {
   const db = await openDatabase({ databaseUrl: secrets.databaseUrl, sqlitePath });
   await db.migrate();
   await seedIfEmpty(db, secrets.sessionSecret, secrets.adminCode);
+  await confirmLaravel(db);
   await confirmLuke(db);
   await confirmKunal(db);
   await confirmRenderAtl(db);

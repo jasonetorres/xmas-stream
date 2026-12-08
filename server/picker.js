@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { laravelPrize } from "./campaign.js";
 import { AppError } from "./domain.js";
 import { publicName } from "./giveaway.js";
 
@@ -42,7 +43,7 @@ const STOCK_DECOYS = [
 ];
 
 const SEED = [
-  { slug: "laravel-macbook", title: "MacBook Pro from Laravel", sponsor: "Laravel", sponsor_slug: "laravel", prize: "New MacBook Pro", winners_count: 1 },
+  { slug: "laravel-macbook", title: "15-inch MacBook Air from Laravel", sponsor: "Laravel", sponsor_slug: "laravel", prize: laravelPrize, winners_count: 1 },
   { slug: "mux-mac-mini", title: "Mac mini (M6) from Mux", sponsor: "Mux", sponsor_slug: "mux", prize: "Apple Mac mini (M6)", winners_count: 1 },
   { slug: "level-up-watch", title: "Apple Watch Series 12 from Level Up", sponsor: "Level Up Financial Planning", sponsor_slug: "luke", prize: "Apple Watch Series 12 (GPS + Cellular) 42mm", winners_count: 1 },
   { slug: "wemakedevs-keychron", title: "5 Keychron keyboards from WeMakeDevs", sponsor: "WeMakeDevs", sponsor_slug: "kunal", prize: "5 Keychron keyboards", winners_count: 5 },
@@ -293,6 +294,13 @@ async function tuneGiveaways(db) {
     const nextTitle = row.title === oldTitle ? title : row.title;
     const count = Math.max(Number(row.winners_count) || 1, winners);
     await db.run("UPDATE giveaways SET title = ?, winners_count = ?, updated_at = ? WHERE id = ?", [nextTitle, count, now, row.id]);
+  }
+  const air = await db.get("SELECT id, title, prize FROM giveaways WHERE slug = ?", ["laravel-macbook"]);
+  if (air && (/macbook pro/i.test(`${air.title} ${air.prize}`))) {
+    await db.run(
+      "UPDATE giveaways SET title = ?, prize = ?, updated_at = ? WHERE id = ?",
+      ["15-inch MacBook Air from Laravel", laravelPrize, now, air.id]
+    );
   }
   for (const [slug, sponsorSlug] of Object.entries(SPONSOR_LINKS)) {
     await db.run(
