@@ -303,7 +303,9 @@ test("sponsor portal flow", async (t) => {
   assert.match(home.text, /Multistream/);
   assert.match(home.text, /raising \$10,000 for <a href="https:\/\/www\.freecodecamp\.org">freeCodeCamp<\/a>/);
   assert.match(home.text, /raised for <a href="https:\/\/www\.freecodecamp\.org">freeCodeCamp<\/a>/);
-  assert.match(home.text, /Come hang out live for 30 minutes and help raise money for freeCodeCamp\. Pick a half-hour slot — requests close Dec 15\./);
+  assert.match(home.text, /Drop in anytime from 2:00 to 8:00 PM ET to watch, play along, win prizes, and help raise money for freeCodeCamp\./);
+  assert.doesNotMatch(home.text, /Come hang out live for 30 minutes/);
+  assert.match(home.text, /Want to come on live\? <a href="\/guests">Grab a half-hour guest slot<\/a>\. Requests close Dec 15\./);
   assert.match(home.text, /<a class="btn btn-gold" href="\/guests">Grab a guest slot<\/a>/);
   assert.doesNotMatch(home.text, /coming soon/i);
   assert.doesNotMatch(home.text, /for charity|livestream-fundraiser-for-freecodecamporg/i);
