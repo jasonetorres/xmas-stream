@@ -110,6 +110,21 @@ export function brandFor(slug) {
   return BRANDS[slug] || { website: "", logos: [], hub: "" };
 }
 
+/** Small credit shown on the draw screen. Torc’s public mark is the Randstad logo. */
+export function drawCredit(sponsor) {
+  if (!sponsor?.slug) return null;
+  const brand = brandFor(sponsor.slug);
+  if (!brand.hub) return null;
+  const name = sponsor.slug === "torc" ? "Randstad powered by Torc" : sponsor.name || sponsor.slug;
+  return {
+    slug: sponsor.slug,
+    name,
+    logo: brand.hub,
+    ink: brand.plate === "ink",
+    href: sponsor.url || brand.website || "",
+  };
+}
+
 function esc(value) {
   return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }

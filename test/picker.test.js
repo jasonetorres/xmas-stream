@@ -693,3 +693,40 @@ test("the entry cookie shows a confirmation and blocks another post", async (t) 
   assert.match(reopened, /name="email"/);
   assert.doesNotMatch(reopened, /You’re already entered/);
 });
+
+test("draw screens show the linked sponsor logo", async (t) => {
+  const app = await createApp({
+    SESSION_SECRET: "test-secret-test-secret",
+    ADMIN_CODE: "admin-test-code",
+    SPONSOR_CODE: "sponsor-test-code",
+    SQLITE_PATH: ":memory:",
+  });
+  const server = http.createServer((req, res) => app.handle(req, res));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  t.after(async () => {
+    server.close();
+    await app.close();
+  });
+  const origin = { "content-type": "application/x-www-form-urlencoded", origin: base };
+  const login = await fetch(`${base}/admin/login`, { method: "POST", headers: origin, body: "code=admin-test-code", redirect: "manual" });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const mux = await app.db.get("SELECT sponsor_slug FROM giveaways WHERE slug = ?", ["mux-mac-mini"]);
+  assert.equal(mux.sponsor_slug, "mux");
+  assert.equal((await app.db.get("SELECT sponsor_slug FROM giveaways WHERE slug = ?", ["level-up-watch"])).sponsor_slug, "luke");
+  assert.equal((await app.db.get("SELECT sponsor_slug FROM giveaways WHERE slug = ?", ["wemakedevs-keychron"])).sponsor_slug, "kunal");
+  assert.equal((await app.db.get("SELECT sponsor_slug FROM giveaways WHERE slug = ?", ["tighten-switch"])).sponsor_slug, "tighten");
+  assert.equal((await app.db.get("SELECT sponsor_slug FROM giveaways WHERE slug = ?", ["torc-amazon"])).sponsor_slug, "torc");
+  const desk = await (await fetch(`${base}/admin/giveaways/mux-mac-mini`, { headers: { cookie } })).text();
+  assert.match(desk, /name="sponsor_slug"[\s\S]*<option value="mux" selected>Mux<\/option>/);
+  const draw = await (await fetch(`${base}/draw/mux-mac-mini`, { headers: { cookie } })).text();
+  assert.match(draw, /Presented by/);
+  assert.match(draw, /src="\/logos\/mux-wordmark-black\.svg"/);
+  const tighten = await (await fetch(`${base}/draw/tighten-switch`, { headers: { cookie } })).text();
+  assert.match(tighten, /src="\/logos\/tighten-wordmark\.svg"/);
+  assert.match(tighten, /class="logo-pill"/);
+  assert.doesNotMatch(tighten, /class="logo-pill ink"/);
+  const torc = await (await fetch(`${base}/draw/torc-amazon`, { headers: { cookie } })).text();
+  assert.match(torc, /src="\/logos\/randstad\.png"/);
+  assert.match(torc, /alt="Randstad powered by Torc"/);
+});
