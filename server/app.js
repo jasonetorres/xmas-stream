@@ -49,10 +49,11 @@ import {
   entrantRows,
   entriesCsv,
   entryCount,
+  giveawayBoard,
   giveawayBySlug,
+  giveawaySnapshot,
   listEntries,
   listGiveaways,
-  listWinners,
   openGiveaways,
   removeEntry,
   resetDraw,
@@ -60,11 +61,12 @@ import {
   seedDummyEntries,
   seedGiveaways,
   setGiveawayStatus,
+  SLUG_ALIASES,
   submitEntry,
   testSpinInfo,
   updateGiveaway,
 } from "./picker.js";
-import { entryUrlFor, renderDrawScreen, renderGiveawayAdmin, renderPickerEnter } from "./pickerpages.js";
+import { entryUrlFor, renderDrawScreen, renderGiveawayAdmin, renderGiveawayDetail, renderPickerEnter } from "./pickerpages.js";
 import QRCode from "qrcode";
 import { zipStore } from "./zip.js";
 import {
@@ -378,6 +380,10 @@ async function routeShow(req, res, url, db, config) {
     return true;
   }
   const enterOne = url.pathname.match(/^\/enter\/([a-z0-9-]+)$/);
+  if (enterOne && canonicalGiveawaySlug(enterOne[1]) !== enterOne[1]) {
+    redirectPermanent(res, `/enter/${canonicalGiveawaySlug(enterOne[1])}`);
+    return true;
+  }
   if ((url.pathname === "/enter" || enterOne) && req.method === "GET") {
     const open = await openGiveaways(db);
     const selected = enterOne ? enterOne[1] : "";
@@ -385,7 +391,7 @@ async function routeShow(req, res, url, db, config) {
     html(res, 200, renderPickerEnter({
       giveaways: visible.length || !selected ? visible : [],
       selected,
-      message: url.searchParams.get("saved") === "practice" ? "You’re in. Practice round, no prize." : url.searchParams.get("saved") ? "You’re in. Good luck." : "",
+      message: url.searchParams.get("saved") ? "You’re in. Good luck." : "",
       error: url.searchParams.get("error") || "",
       secret: config.sessionSecret,
     }));
@@ -451,9 +457,34 @@ async function routeShow(req, res, url, db, config) {
     html(res, 200, renderGuestConfirm({ guest, link: await streamyardLink(db) }));
     return true;
   }
+  if (url.pathname === "/api/giveaways/board" && req.method === "GET") {
+    json(res, 200, { giveaways: await giveawayBoard(db) });
+    return true;
+  }
+  if (url.pathname === "/api/giveaways/overview" && req.method === "GET") {
+    const session = await currentSession(req, db, config);
+    if (!session || session.role !== "admin") return json(res, 401, { error: "Sign in required." });
+    const giveaways = await listGiveaways(db);
+    const rows = [];
+    for (const giveaway of giveaways) rows.push(await giveawaySnapshot(db, giveaway.slug));
+    json(res, 200, { giveaways: rows.filter(Boolean) });
+    return true;
+  }
+  const stateApi = url.pathname.match(/^\/api\/giveaways\/([a-z0-9-]+)\/state$/);
+  if (stateApi && req.method === "GET") {
+    const slug = canonicalGiveawaySlug(stateApi[1]);
+    if (slug !== stateApi[1]) {
+      redirect(res, `/api/giveaways/${slug}/state`);
+      return true;
+    }
+    const snap = await giveawaySnapshot(db, slug);
+    json(res, snap ? 200 : 404, snap || { error: "That drawing isn’t here." });
+    return true;
+  }
   const countApi = url.pathname.match(/^\/api\/giveaways\/([a-z0-9-]+)\/count$/);
   if (countApi && req.method === "GET") {
-    const giveaway = await giveawayBySlug(db, countApi[1]);
+    const slug = canonicalGiveawaySlug(countApi[1]);
+    const giveaway = await giveawayBySlug(db, slug);
     json(res, giveaway ? 200 : 404, { count: giveaway ? await entryCount(db, giveaway.id) : 0 });
     return true;
   }
@@ -581,7 +612,7 @@ async function postPickerEnter(req, res, db, config, slug) {
   if (!fields.giveaway) return postEnter(req, res, db, config, fields, ip);
   try {
     const saved = await submitEntry(db, fields, { secret: config.sessionSecret, ip });
-    return redirect(res, `/enter/${saved.slug || fields.giveaway}?saved=${saved.practice ? "practice" : "1"}`);
+    return redirect(res, `/enter/${saved.slug || fields.giveaway}?saved=1`);
   } catch (err) {
     if (err instanceof AppError) return redirect(res, `/enter/${encodeURIComponent(fields.giveaway)}?error=` + encodeURIComponent(err.message));
     throw err;
@@ -622,45 +653,109 @@ async function routePickerAdmin(req, res, url, db, config, session) {
     const rows = await entrantRows(db, file[1] || "");
     res.statusCode = 200;
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Cache-Control", "private, no-store, max-age=0");
     res.setHeader("Content-Disposition", `attachment; filename="${file[1] || "giveaways"}.csv"`);
     res.end(entriesCsv(rows));
     return;
   }
   if (req.method === "POST") {
     const fields = await readForm(req);
+    let returnId = Number(fields.id) || 0;
+    let note = "saved";
     try {
-      if (url.pathname === "/admin/giveaways") await createGiveaway(db, fields);
-      else if (url.pathname === "/admin/giveaways/save") await updateGiveaway(db, fields);
-      else if (url.pathname === "/admin/giveaways/open") await setGiveawayStatus(db, Number(fields.id), "open");
-      else if (url.pathname === "/admin/giveaways/close") await setGiveawayStatus(db, Number(fields.id), "closed");
-      else if (url.pathname === "/admin/giveaways/delete") {
+      if (url.pathname === "/admin/giveaways") {
+        const created = await createGiveaway(db, fields);
+        return redirect(res, `/admin/giveaways/${created.slug}?saved=created`);
+      } else if (url.pathname === "/admin/giveaways/save") {
+        await updateGiveaway(db, fields);
+        note = fields.note === "extras" ? "extras" : "saved";
+      } else if (url.pathname === "/admin/giveaways/open") {
+        await setGiveawayStatus(db, returnId, "open");
+        note = "opened";
+      } else if (url.pathname === "/admin/giveaways/close") {
+        await setGiveawayStatus(db, returnId, "closed");
+        note = "closed";
+      } else if (url.pathname === "/admin/giveaways/delete") {
         if (fields.confirm !== "yes") throw new AppError("Confirm the delete.");
-        await deleteGiveaway(db, Number(fields.id));
-      } else if (url.pathname === "/admin/giveaways/remove-entry") await removeEntry(db, Number(fields.id));
-      else if (url.pathname === "/admin/giveaways/seed-dummies") await seedDummyEntries(db, Number(fields.id), fields.count);
-      else if (url.pathname === "/admin/giveaways/clear-dummies") await clearDummyEntries(db, Number(fields.id));
-      else if (url.pathname === "/admin/giveaways/reset") await resetDraw(db, Number(fields.id));
-      else throw new AppError("That page isn’t here.", 404);
+        await deleteGiveaway(db, returnId);
+        return redirect(res, "/admin/giveaways?saved=deleted");
+      } else if (url.pathname === "/admin/giveaways/remove-entry") {
+        returnId = await removeEntry(db, returnId);
+        note = "removed";
+      } else if (url.pathname === "/admin/giveaways/seed-dummies") {
+        await seedDummyEntries(db, returnId, fields.count);
+        note = "seeded";
+      } else if (url.pathname === "/admin/giveaways/clear-dummies") {
+        await clearDummyEntries(db, returnId);
+        note = "cleared";
+      } else if (url.pathname === "/admin/giveaways/reset") {
+        await resetDraw(db, returnId);
+        note = "reset";
+      } else throw new AppError("That page isn’t here.", 404);
     } catch (err) {
-      if (err instanceof AppError) return redirect(res, "/admin/giveaways?error=" + encodeURIComponent(err.message));
+      if (err instanceof AppError) return adminGiveawayRedirect(res, db, returnId, `error=${encodeURIComponent(err.message)}`);
       throw err;
     }
-    return redirect(res, "/admin/giveaways?saved=1");
+    return adminGiveawayRedirect(res, db, returnId, `saved=${note}`);
   }
+  const detail = url.pathname.match(/^\/admin\/giveaways\/([a-z0-9-]+)$/);
+  if (detail && req.method === "GET") return renderGiveawayDetailPage(res, db, detail[1], url);
   if (url.pathname !== "/admin/giveaways" || req.method !== "GET") throw new AppError("That page isn’t here.", 404);
   const giveaways = await listGiveaways(db);
-  const entriesById = new Map();
-  const winnersById = new Map();
+  const summaries = [];
   for (const giveaway of giveaways) {
-    entriesById.set(Number(giveaway.id), await listEntries(db, giveaway.id));
-    winnersById.set(Number(giveaway.id), await listWinners(db, giveaway.id));
+    const snap = await giveawaySnapshot(db, giveaway.slug);
+    summaries.push({ ...giveaway, count: snap?.count || 0, winner: snap?.winner || "" });
   }
   return html(res, 200, renderGiveawayAdmin({
-    giveaways,
-    entriesById,
-    winnersById,
-    flash: { saved: url.searchParams.get("saved") ? "Saved." : "", error: url.searchParams.get("error") || "" },
+    giveaways: summaries,
+    flash: adminFlash(url),
   }));
+}
+
+const ADMIN_NOTES = {
+  created: "Giveaway created.",
+  saved: "Title saved.",
+  extras: "Extras saved.",
+  opened: "Entries are open.",
+  closed: "Entries are closed.",
+  reset: "Winner cleared. You can draw again.",
+  seeded: "Sample names added.",
+  cleared: "Sample names removed.",
+  removed: "Entry removed.",
+  deleted: "Giveaway deleted.",
+};
+
+function adminFlash(url) {
+  const saved = url.searchParams.get("saved");
+  return { saved: saved ? (ADMIN_NOTES[saved] || "Saved.") : "", error: url.searchParams.get("error") || "" };
+}
+
+async function adminGiveawayRedirect(res, db, id, query) {
+  const row = id ? await db.get("SELECT slug FROM giveaways WHERE id = ?", [id]) : null;
+  return redirect(res, row ? `/admin/giveaways/${row.slug}?${query}` : `/admin/giveaways?${query}`);
+}
+
+async function renderGiveawayDetailPage(res, db, slug, url) {
+  const giveaway = await giveawayBySlug(db, canonicalGiveawaySlug(slug));
+  if (!giveaway) throw new AppError("That giveaway is gone.", 404);
+  const entries = await listEntries(db, giveaway.id);
+  const snap = await giveawaySnapshot(db, giveaway.slug);
+  const entryUrl = entryUrlFor(giveaway.slug);
+  const qr = Number(giveaway.scripted) || giveaway.kind === "scripted"
+    ? ""
+    : await QRCode.toDataURL(entryUrl, { margin: 1, width: 280, color: { dark: "#254f55", light: "#fffbed" } });
+  return html(res, 200, renderGiveawayDetail({
+    giveaway: { ...giveaway, winner: snap?.winner || "" },
+    entries,
+    flash: adminFlash(url),
+    qr,
+    entryUrl,
+  }));
+}
+
+function canonicalGiveawaySlug(slug) {
+  return SLUG_ALIASES[slug] || slug;
 }
 
 async function postEnter(req, res, db, config, preset, presetIp) {
@@ -681,13 +776,18 @@ async function postEnter(req, res, db, config, preset, presetIp) {
 
 async function routeDraw(req, res, url, db, config) {
   if (req.method === "POST") assertSameOrigin(req);
+  const oldDraw = url.pathname.match(/^\/draw\/(practice-round|special)(\/.*)?$/);
+  if (oldDraw) {
+    redirectPermanent(res, `/draw/${canonicalGiveawaySlug(oldDraw[1])}${oldDraw[2] || ""}`);
+    return;
+  }
   const session = await currentSession(req, db, config);
   if (!session || session.role !== "admin") return html(res, 200, renderAdminLogin({ flash: { saved: "", error: "Jason’s code is required for the drawing." } }));
-  const practiceSpin = url.pathname.match(/^\/draw\/([a-z0-9-]+)\/practice-spin$/);
+  const practiceSpin = url.pathname.match(/^\/draw\/([a-z0-9-]+)\/land$/);
   if (practiceSpin && req.method === "POST") {
     const fields = await readForm(req);
     try {
-      await recordPracticeSpin(db, practiceSpin[1], fields.name);
+      await recordPracticeSpin(db, canonicalGiveawaySlug(practiceSpin[1]), fields.name);
       return json(res, 200, { ok: true });
     } catch (err) {
       if (!(err instanceof AppError)) throw err;
@@ -695,7 +795,11 @@ async function routeDraw(req, res, url, db, config) {
     }
   }
   const pickerDraw = url.pathname.match(/^\/draw\/([a-z0-9-]+)$/);
-  if (pickerDraw && pickerDraw[1] !== "card") return drawPickerScreen(req, res, db, config, pickerDraw[1]);
+  if (pickerDraw && pickerDraw[1] !== "card") {
+    const slug = canonicalGiveawaySlug(pickerDraw[1]);
+    if (slug !== pickerDraw[1]) return redirectPermanent(res, `/draw/${slug}`);
+    return drawPickerScreen(req, res, db, config, slug);
+  }
   const sponsors = await listSponsors(db, config.sessionSecret);
   const prizes = await prizeBoard(db, sponsors);
   if (url.pathname === "/draw/card" && req.method === "GET") {
@@ -1155,18 +1259,33 @@ async function readMultipart(req) {
   return { fields, files };
 }
 
+function privateNoStore(res) {
+  res.setHeader("Cache-Control", "private, no-store, no-cache, must-revalidate, max-age=0");
+  res.setHeader("CDN-Cache-Control", "no-store");
+  res.setHeader("Surrogate-Control", "no-store");
+  res.setHeader("Pragma", "no-cache");
+  res.setHeader("Expires", "0");
+}
+
 function redirect(res, location) {
   res.statusCode = 303;
   res.setHeader("Location", location);
-  res.setHeader("Cache-Control", "no-store");
+  privateNoStore(res);
   res.setHeader("Referrer-Policy", "no-referrer");
+  res.end();
+}
+
+function redirectPermanent(res, location) {
+  res.statusCode = 301;
+  res.setHeader("Location", location);
+  privateNoStore(res);
   res.end();
 }
 
 function html(res, status, body) {
   res.statusCode = status;
   res.setHeader("Content-Type", "text/html; charset=utf-8");
-  res.setHeader("Cache-Control", "no-store");
+  privateNoStore(res);
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("X-Frame-Options", "DENY");
@@ -1176,14 +1295,14 @@ function html(res, status, body) {
 function json(res, status, body) {
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
-  res.setHeader("Cache-Control", "no-store");
+  privateNoStore(res);
   res.end(JSON.stringify(body));
 }
 
 function text(res, status, body) {
   res.statusCode = status;
   res.setHeader("Content-Type", "text/plain; charset=utf-8");
-  res.setHeader("Cache-Control", "no-store");
+  privateNoStore(res);
   res.end(body);
 }
 
