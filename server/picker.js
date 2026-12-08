@@ -477,9 +477,14 @@ export async function giveawaySnapshot(db, slug) {
   const active = winners.filter((row) => row.status === "winner");
   const current = winners.filter((row) => row.status === "winner" || row.status === "practice").at(-1);
   return {
+    id: Number(giveaway.id),
     slug: giveaway.slug,
     title: giveaway.title,
     status: giveaway.status,
+    kind: giveawayKind(giveaway),
+    prize: giveaway.prize || "",
+    sponsor: giveaway.sponsor || "",
+    sponsorSlug: giveaway.sponsor_slug || "",
     count: entries.length,
     names: entries.map((entry) => onScreen(entry.name)),
     winner: current?.name || "",

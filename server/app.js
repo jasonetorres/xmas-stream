@@ -49,6 +49,7 @@ import {
   entrantRows,
   entriesCsv,
   entryCount,
+  formToken,
   deviceCookie,
   entryStillThere,
   giveawayBoard,
@@ -480,7 +481,14 @@ async function routeShow(req, res, url, db, config) {
     return true;
   }
   if (url.pathname === "/api/giveaways/board" && req.method === "GET") {
-    json(res, 200, { giveaways: await giveawayBoard(db) });
+    const now = Date.now();
+    const rows = await giveawayBoard(db);
+    json(res, 200, {
+      giveaways: rows.map((row) => ({
+        ...row,
+        formToken: row.id ? formToken(config.sessionSecret, row.id, now) : "",
+      })),
+    });
     return true;
   }
   if (url.pathname === "/api/giveaways/overview" && req.method === "GET") {
@@ -500,7 +508,19 @@ async function routeShow(req, res, url, db, config) {
       return true;
     }
     const snap = await giveawaySnapshot(db, slug);
-    json(res, snap ? 200 : 404, snap || { error: "That drawing isn’t here." });
+    if (!snap) {
+      json(res, 404, { error: "That drawing isn’t here." });
+      return true;
+    }
+    const sponsors = await listSponsors(db, config.sessionSecret);
+    const credit = drawCredit(sponsors.find((sponsor) => sponsor.slug === snap.sponsorSlug));
+    json(res, 200, {
+      ...snap,
+      formToken: formToken(config.sessionSecret, snap.id, Date.now()),
+      sponsorCredit: credit
+        ? { name: credit.name, logo: credit.logo, href: credit.href || "", ink: Boolean(credit.ink) }
+        : null,
+    });
     return true;
   }
   const countApi = url.pathname.match(/^\/api\/giveaways\/([a-z0-9-]+)\/count$/);
