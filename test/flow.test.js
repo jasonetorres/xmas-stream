@@ -4,7 +4,7 @@ import fs from "node:fs";
 import http from "node:http";
 import test from "node:test";
 import { createApp } from "../server/app.js";
-import { confirmKunal, confirmLuke, confirmMux, confirmRenderAtl, confirmResend, confirmTorc, confirmUnkey, ensureAccessCodes, ensureWebsites, refreshTightenWordmark } from "../server/domain.js";
+import { confirmKunal, confirmLaravel, confirmLuke, confirmMux, confirmRenderAtl, confirmResend, confirmTorc, confirmUnkey, ensureAccessCodes, ensureWebsites, refreshTightenWordmark } from "../server/domain.js";
 import { formatRange } from "../server/time.js";
 
 function assertSponsorCards(html) {
@@ -114,6 +114,15 @@ test("admin code keeps symbols, quotes, and spaces, and health hides the values"
   await confirmUnkey(app.db);
   const keptUnkey = await app.db.get("SELECT prize_details FROM sponsors WHERE slug = ?", ["unkey"]);
   assert.equal(keptUnkey.prize_details, "A custom Unkey gift");
+  await app.db.run("UPDATE sponsors SET prize_details = ? WHERE slug = ?", ["New MacBook Pro", "laravel"]);
+  await confirmLaravel(app.db);
+  const air = await app.db.get("SELECT prize_details FROM sponsors WHERE slug = ?", ["laravel"]);
+  assert.equal(air.prize_details, "Brand-new 15-inch MacBook Air");
+  await app.db.run("UPDATE sponsors SET prize_details = ? WHERE slug = ?", ["A signed Laravel book", "laravel"]);
+  await confirmLaravel(app.db);
+  const keptLaravel = await app.db.get("SELECT prize_details FROM sponsors WHERE slug = ?", ["laravel"]);
+  assert.equal(keptLaravel.prize_details, "A signed Laravel book");
+  await app.db.run("UPDATE sponsors SET prize_details = ? WHERE slug = ?", ["Brand-new 15-inch MacBook Air", "laravel"]);
   await app.db.run("UPDATE sponsors SET prize_details = ? WHERE slug = ?", ["$3,000 cash", "unkey"]);
   await confirmUnkey(app.db);
   await app.db.run("UPDATE sponsors SET tier = ? WHERE slug = ?", ["silver", "torc"]);
@@ -354,7 +363,7 @@ test("sponsor portal flow", async (t) => {
   assert.doesNotMatch(home.text, /class="badge">Level Up Financial Planning|levelup-white/);
   assert.match(home.text, /href="https:\/\/www\.levelupfinancialplanning\.com\/"/);
   assert.match(home.text, /Apple Watch Series 12 \(GPS \+ Cellular\) 42mm/);
-  assert.match(home.text, /New MacBook Pro/);
+  assert.match(home.text, /Brand-new 15-inch MacBook Air/);
   assert.match(home.text, /src="\/logos\/wemakedevs-wordmark-dark\.svg"/);
   assert.match(home.text, /href="https:\/\/www\.wemakedevs\.org\/"/);
   assert.match(home.text, /5 Keychron keyboards/);
@@ -416,7 +425,7 @@ test("sponsor portal flow", async (t) => {
   assert.doesNotMatch(pitch.text, /davekiss|_christinacodes|Dave Kiss|Christina/);
   assert.match(pitch.text, /id="tier-community"[\s\S]*Open · No timed block[\s\S]*src="\/logos\/infinite-red\.svg"[\s\S]*Infinite Red[\s\S]*\$350 donation[\s\S]*href="https:\/\/infinite\.red"[\s\S]*src="\/logos\/randstad\.png"[\s\S]*Torc[\s\S]*Two \$100 Amazon gift cards[\s\S]*href="https:\/\/torc\.dev"/);
   assert.match(pitch.text, /<b>\$350 donation<\/b><span>Infinite Red<\/span>/);
-  assert.match(pitch.text, /MacBook Pro/);
+  assert.match(pitch.text, /<b>Brand-new 15-inch MacBook Air<\/b><span>Laravel<\/span>/);
   assert.doesNotMatch(pitch.text, /Fraunces|__YOUTUBE__|__TIERS__|href="\/admin/);
 
   const health = await client().fetch("/health");
@@ -433,7 +442,7 @@ test("sponsor portal flow", async (t) => {
   assert.match(door.text, /Level Up Financial Planning/);
   assert.match(door.text, /href="\/portal\?s=luke"/);
   assert.match(door.text, /RenderATL/);
-  assert.doesNotMatch(door.text, /New MacBook Pro/);
+  assert.doesNotMatch(door.text, /Brand-new 15-inch MacBook Air/);
   assert.doesNotMatch(door.text, /name="code"/);
 
   const bad = await client().fetch("/portal/login", {
@@ -483,7 +492,7 @@ test("sponsor portal flow", async (t) => {
   assert.match(desk.text, /href="https:\/\/chrisstmass\.vercel\.app\/games\/password"/);
   assert.match(desk.text, /href="https:\/\/chrisstmass\.vercel\.app\/hostjt"/);
   assert.doesNotMatch(desk.text, /\/react|\/vote/);
-  assert.match(desk.text, /New MacBook Pro/);
+  assert.match(desk.text, /Brand-new 15-inch MacBook Air/);
   assert.match(desk.text, /id="sponsor-unkey"[\s\S]*\$5,000 cash/);
   assert.doesNotMatch(desk.text, /NuPhy/);
   assert.match(desk.text, /Nintendo Switch 2/);
@@ -676,7 +685,7 @@ test("sponsor portal flow", async (t) => {
   const form = new FormData();
   form.set("url", "https://laravel.com");
   form.set("talking_points", "We build the PHP framework people actually enjoy.");
-  form.set("prize_details", "New MacBook Pro");
+  form.set("prize_details", "Brand-new 15-inch MacBook Air");
   form.set("shipping", "Cash and hardware handled by Laravel. Nothing for Jason to ship.");
   form.set("x_handle", "laravel");
   form.set("credit", "Laravel");

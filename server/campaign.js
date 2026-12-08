@@ -26,8 +26,10 @@ export function muxPrizeStored() {
   return `${muxPrize.item}\n${muxPrize.detail}`;
 }
 
+export const laravelPrize = "Brand-new 15-inch MacBook Air";
+
 export const prizes = [
-  { item: "MacBook Pro", from: "Laravel" },
+  { item: laravelPrize, from: "Laravel" },
   { item: muxPrize.item, from: "Mux", note: muxPrize.detail },
   { item: "Nintendo Switch 2", from: "Tighten" },
   { item: "All-access RenderATL ticket", from: "RenderATL" },

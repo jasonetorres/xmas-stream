@@ -30,6 +30,16 @@ test("giveaway name picker guardrails, draw, and scripted rounds", async (t) => 
   assert.equal(practiceRound.title, "Test drawing");
   assert.equal(practiceRound.status, "open");
   assert.equal(practiceRound.kind, "practice");
+  const air = await app.db.get("SELECT slug, title, prize FROM giveaways WHERE slug = ?", ["laravel-macbook"]);
+  assert.equal(air.slug, "laravel-macbook");
+  assert.equal(air.title, "15-inch MacBook Air from Laravel");
+  assert.equal(air.prize, "Brand-new 15-inch MacBook Air");
+  await app.db.run("UPDATE giveaways SET title = ?, prize = ? WHERE slug = ?", ["MacBook Pro from Laravel", "New MacBook Pro", "laravel-macbook"]);
+  await seedGiveaways(app.db);
+  const tuned = await app.db.get("SELECT slug, title, prize FROM giveaways WHERE slug = ?", ["laravel-macbook"]);
+  assert.equal(tuned.slug, "laravel-macbook");
+  assert.equal(tuned.title, "15-inch MacBook Air from Laravel");
+  assert.equal(tuned.prize, "Brand-new 15-inch MacBook Air");
   const mux = await app.db.get("SELECT winners_count, prize, status FROM giveaways WHERE slug = ?", ["mux-mac-mini"]);
   assert.equal(mux.prize, "Apple Mac mini (M6)");
   assert.equal(Number(mux.winners_count), 1);

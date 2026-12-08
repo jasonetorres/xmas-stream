@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ACCESS_CODE_PATTERN, codeHash, decryptCode, encryptCode, generateAccessCode } from "./auth.js";
 import { BRANDS } from "./brands.js";
-import { muxPrizeStored } from "./campaign.js";
+import { laravelPrize, muxPrizeStored } from "./campaign.js";
 import { STREAM_END, STREAM_START, formatClock, formatRange, gridStarts } from "./time.js";
 
 const TIERS = ["platinum", "gold", "prize", "silver", "community"];
@@ -536,6 +536,15 @@ export async function confirmTorc(db) {
   await db.run("UPDATE sponsors SET tier = ? WHERE id = ?", ["community", row.id]);
 }
 
+/** A Laravel row still listing the MacBook Pro picks up the 15-inch MacBook Air. A saved prize is left alone. */
+export async function confirmLaravel(db) {
+  const row = await db.get("SELECT id, prize_details FROM sponsors WHERE slug = ?", ["laravel"]);
+  if (!row) return;
+  const current = String(row.prize_details || "").trim();
+  if (!/macbook pro/i.test(current) || current === laravelPrize) return;
+  await db.run("UPDATE sponsors SET prize_details = ? WHERE id = ?", [laravelPrize, row.id]);
+}
+
 export async function confirmUnkey(db) {
   const row = await db.get("SELECT id, prize_details FROM sponsors WHERE slug = ?", ["unkey"]);
   if (!row) return;
@@ -627,7 +636,7 @@ export function segmentSummary(booking) {
 }
 
 const SEED = [
-  { slug: "laravel", name: "Laravel", tier: "platinum", prize_details: "New MacBook Pro", logos: [] },
+  { slug: "laravel", name: "Laravel", tier: "platinum", prize_details: laravelPrize, logos: [] },
   { slug: "unkey", name: "Unkey", tier: "platinum", prize_details: "$5,000 cash", logos: [] },
   {
     slug: "mux",
