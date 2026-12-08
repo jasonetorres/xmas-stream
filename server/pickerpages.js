@@ -67,8 +67,9 @@ body.stage { overflow:hidden; height:100vh; }
 .slot.prev, .slot.next { height:110px; font-size:40px; opacity:.32; }
 .slot.now { min-height:180px; font-size:112px; font-weight:700; }
 .give { margin:0 0 8px; font-size:28px; font-weight:700; color:var(--gold); }
-.strip { width:100%; margin:12px 0 0; padding:0 28px; font-size:22px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .win-flag { margin:0 0 8px; font-size:54px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--gold); }
+.reel.revealed .slot.prev, .reel.revealed .slot.next { opacity:0; height:0; min-height:0; overflow:hidden; margin:0; padding:0; }
+.reel.revealed .win-flag { margin:0 0 40px; }
 .win-flag[hidden] { display:none; }
 .snow { pointer-events:none; position:fixed; inset:0; background-image:radial-gradient(circle, #fff 1.2px, transparent 1.4px); background-size:90px 120px; opacity:.55; }
 #confetti { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
@@ -206,7 +207,6 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
   const kind = giveawayKind(giveaway);
   const total = Number(giveaway.winners_count) || 1;
   const place = reveal?.place || winners.length || 0;
-  const banner = total > 1 && place > 0 ? `Winner ${place} of ${total}` : "Winner!";
   const prizeLine = giveawayPrizeLine(giveaway);
   const accepting = giveaway.status === "open" && kind !== "scripted";
   const qrImage = kind === "scripted" ? "" : `<img class="qr" id="qr-image" alt="QR code for the entry page" src="${esc(qr)}"${accepting ? "" : " hidden"}>`;
@@ -216,11 +216,10 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
       <h1 id="draw-title">${esc(giveaway.title)}</h1>
       <div class="reel" id="reel">
         ${prizeLine ? `<p class="give" id="give-line">${esc(prizeLine)}</p>` : `<p class="give" id="give-line" hidden></p>`}
-        <p class="win-flag" id="winner-banner" hidden>${esc(banner)}</p>
+        <p class="win-flag" id="winner-banner" hidden></p>
         <div class="slot prev" id="reel-prev"></div>
         <div class="slot now" id="reel-now">Scan to enter</div>
         <div class="slot next" id="reel-next"></div>
-        <p class="strip" id="winner-strip">${winners.map((name) => esc(name)).join(" · ")}</p>
         <canvas id="confetti" width="1200" height="700"></canvas>
       </div>
       <aside class="rail">
@@ -244,9 +243,12 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
       const now = document.getElementById("reel-now");
       const next = document.getElementById("reel-next");
       const banner = document.getElementById("winner-banner");
-      let roster = boot.names.slice();
-      if (boot.preset && roster.indexOf(boot.preset) < 0) roster.push(boot.preset);
+      let roster = boot.names.filter(function (name) { return name && name !== boot.revealWinner; });
+      if (boot.preset && boot.preset !== boot.revealWinner && roster.indexOf(boot.preset) < 0) roster.push(boot.preset);
       let cursor = 0;
+      let revealedName = boot.revealWinner ? "" : ((boot.winners || []).slice(-1)[0] || "");
+      let spinningFor = "";
+      let queued = null;
       function show(list, index){
         if (!list.length) { prev.textContent = ""; now.textContent = "Scan to enter"; next.textContent = ""; return; }
         const at = function (i) { return list[(i + list.length) % list.length]; };
@@ -254,12 +256,15 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
         now.textContent = at(index);
         next.textContent = at(index + 1);
       }
-      show(roster, 0);
+      if (!boot.revealWinner) show(roster, 0);
       window.runDrawSpin = function (winner, extras) {
+        if (!winner || (window.spinBusy && spinningFor === winner)) return;
+        spinningFor = winner;
         window.spinBusy = true;
+        document.getElementById("reel").classList.remove("revealed");
         banner.hidden = true;
+        banner.textContent = "";
         const pool = (extras || []).concat(roster).filter(function (name, i, all) { return name && name !== winner && all.indexOf(name) === i; });
-        const list = pool.concat([winner]);
         const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         const canvas = document.getElementById("confetti");
         function burst(){
@@ -269,20 +274,23 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
           frame();
         }
         function land(){
-          show(list, list.length - 1);
+          document.getElementById("reel").classList.add("revealed");
+          prev.textContent = "";
+          next.textContent = "";
+          now.textContent = winner;
           const spot = boot.place || 1;
           banner.textContent = boot.total > 1 ? "Winner " + spot + " of " + boot.total : "Winner!";
           banner.hidden = false;
-          const strip = document.getElementById("winner-strip");
-          if (strip && winner && (boot.winners || []).indexOf(winner) < 0) boot.winners = (boot.winners || []).concat([winner]);
-          if (strip) strip.textContent = (boot.winners || []).join(" · ");
           burst();
+          revealedName = winner;
+          spinningFor = "";
           window.spinBusy = false;
+          if (queued) { const nextState = queued; queued = null; applyState(nextState); }
         }
-        if (reduced) { land(); return; }
+        if (reduced || !pool.length) { land(); return; }
         let step = 0;
-        const total = 26;
-        function tick(){ show(list, step); step += 1; if (step < total) setTimeout(tick, 36 + Math.pow(step / total, 2) * 420); else land(); }
+        const totalSteps = 26;
+        function tick(){ show(pool, step); step += 1; if (step < totalSteps) setTimeout(tick, 36 + Math.pow(step / totalSteps, 2) * 420); else land(); }
         tick();
       };
       if (roster.length > 1) setInterval(function () { if (window.spinBusy || !banner.hidden) return; cursor = (cursor + 1) % roster.length; show(roster, cursor); }, 1600);
@@ -320,30 +328,38 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
       });
       const go = document.getElementById("spin-go");
       if (go) go.onclick = function () { const field = document.getElementById("spin-name"); spinTo(field ? field.value : ""); };
+      function applyState(data){
+        const latest = (data.winners || []).slice(-1)[0] || "";
+        if (latest && latest !== revealedName && latest !== spinningFor) {
+          boot.place = (data.winners || []).length || boot.place;
+          boot.total = Number(data.winnersCount) || boot.total;
+          window.runDrawSpin(latest, data.names || []);
+          return;
+        }
+        const title = document.getElementById("draw-title");
+        if (title && data.title) title.textContent = data.title;
+        const n = Number(data.count) || 0;
+        const count = document.getElementById("count");
+        if (count) count.textContent = n + " " + (n === 1 ? "entry" : "entries");
+        roster = (data.names || []).filter(function (name) { return name && name !== latest; }).slice(0, 40);
+        if (spinState.preset && spinState.preset !== latest && roster.indexOf(spinState.preset) < 0) roster.push(spinState.preset);
+        if (!window.spinBusy && banner.hidden) show(roster, cursor);
+        const showCode = boot.accepting && data.status === "open";
+        const qrImage = document.getElementById("qr-image");
+        const entryLink = document.getElementById("entry-link");
+        const qrClosed = document.getElementById("qr-closed");
+        if (qrImage) qrImage.hidden = !showCode;
+        if (entryLink) entryLink.hidden = !showCode;
+        if (qrClosed) qrClosed.hidden = showCode;
+        if (data.winnersCount) boot.total = Number(data.winnersCount) || boot.total;
+      }
       async function pull(){
         try {
           const res = await fetch("/api/giveaways/${esc(giveaway.slug)}/state?t=" + Date.now(), { cache: "no-store" });
           if (!res.ok) return;
           const data = await res.json();
-          const title = document.getElementById("draw-title");
-          if (title && data.title) title.textContent = data.title;
-          const n = Number(data.count) || 0;
-          const count = document.getElementById("count");
-          if (count) count.textContent = n + " " + (n === 1 ? "entry" : "entries");
-          roster = (data.names || []).slice(0, 40);
-          if (spinState.preset && roster.indexOf(spinState.preset) < 0) roster.push(spinState.preset);
-          if (!window.spinBusy && banner.hidden) show(roster, cursor);
-          const strip = document.getElementById("winner-strip");
-          if (strip && !window.spinBusy) strip.textContent = (data.winners || []).join(" · ");
-          const showCode = boot.accepting && data.status === "open";
-          const qrImage = document.getElementById("qr-image");
-          const entryLink = document.getElementById("entry-link");
-          const qrClosed = document.getElementById("qr-closed");
-          if (qrImage) qrImage.hidden = !showCode;
-          if (entryLink) entryLink.hidden = !showCode;
-          if (qrClosed) qrClosed.hidden = showCode;
-          if (Array.isArray(data.winners)) boot.winners = data.winners;
-          if (data.winnersCount) boot.total = Number(data.winnersCount) || boot.total;
+          if (window.spinBusy) { queued = data; return; }
+          applyState(data);
         } catch (e) {}
       }
       setInterval(pull, 2000);

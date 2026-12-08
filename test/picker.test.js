@@ -555,7 +555,10 @@ test("multi-winner drawings keep each winner until reset", async (t) => {
   await fetch(`${base}/draw/torc-amazon`, { method: "POST", headers: { ...origin, cookie }, body: "" });
   const second = await (await fetch(`${base}/draw/torc-amazon`, { method: "POST", headers: { ...origin, cookie }, body: "" })).text();
   assert.match(second, /2 gift cards to give away/);
-  assert.match(second, /Winner 2 of 2/);
+  assert.match(second, /"place":2/);
+  assert.match(second, /"total":2/);
+  assert.match(second, /id="winner-banner" hidden/);
+  assert.doesNotMatch(second, /id="winner-strip"/);
   const state = await (await fetch(`${base}/api/giveaways/torc-amazon/state`)).json();
   assert.equal(state.winners.length, 2);
   assert.equal(state.winnersCount, 2);
