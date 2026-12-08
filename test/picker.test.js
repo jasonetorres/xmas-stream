@@ -761,6 +761,8 @@ test("an open drawing stays on the public entry page even when the scripted flag
   assert.match(page, /name="name"/);
   assert.match(page, /Live test/);
   assert.match(page, /id="empty" hidden/);
+  assert.doesNotMatch(page, /location\.reload/);
+  assert.match(page, /setInterval\(pull, 2000\)/);
   const board = await (await fetch(`${base}/api/giveaways/board`)).json();
   assert.equal(board.giveaways.some((item) => item.slug === row.slug && item.status === "open" && item.accepting === true), true);
   const state = await (await fetch(`${base}/api/giveaways/${row.slug}/state`)).json();
@@ -770,7 +772,8 @@ test("an open drawing stays on the public entry page even when the scripted flag
   const draw = await (await fetch(`${base}/draw/${row.slug}`, { headers: { cookie } })).text();
   assert.match(draw, /This drawing isn’t here\. It may have been renamed or deleted\./);
   assert.match(draw, /res\.status === 404/);
-  assert.match(draw, /data\.status === "open"/);
+  assert.doesNotMatch(draw, /location\.reload/);
+  assert.match(draw, /data\.accepting === true/);
   assert.match(draw, /id="count"/);
   const missing = await (await fetch(`${base}/enter/laptop`)).text();
   assert.match(missing, /<p class="card" id="missing" ><b>That drawing isn’t here\.<\/b><\/p>/);

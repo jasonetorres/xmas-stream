@@ -64,6 +64,7 @@ body.stage { overflow:hidden; height:100vh; }
 .board h1 { margin:0; font-size:84px; line-height:1.05; text-align:center; max-width:none; }
 .cards { display:grid; grid-template-columns:1fr 520px; gap:40px; height:660px; min-height:0; }
 .presented { display:flex; align-items:center; justify-content:center; gap:14px; margin:0; min-height:72px; }
+.presented[hidden] { display:none; }
 .presented .credit { font-size:18px; letter-spacing:.12em; text-transform:uppercase; color:var(--gold); font-weight:700; }
 .logo-pill { display:inline-flex; align-items:center; justify-content:center; height:64px; max-width:280px; padding:8px 16px; border-radius:18px; background:#fff; border:2px solid var(--line); }
 .logo-pill.ink { background:#254f55; border-color:#254f55; }
@@ -130,12 +131,13 @@ export function renderPickerEnter({ giveaways, selected, message, error, secret,
     const prize = giveaway.prize ? `${giveaway.prize}${giveaway.sponsor ? ` · ${giveaway.sponsor}` : ""}` : "";
     const savedNow = justSaved === giveaway.slug;
     const already = entered.has(Number(giveaway.id));
+    const enteredNow = savedNow || already;
     const done = savedNow
       ? `<p class="banner">You’re in for ${esc(giveaway.title)}! <a href="/">Watch the stream</a> to see if you win.</p>`
       : already
         ? `<p class="banner">You’re already entered.</p>`
         : "";
-    const form = done ? "" : `<form method="post" action="/enter/${esc(giveaway.slug)}">
+    const form = `<form method="post" action="/enter/${esc(giveaway.slug)}">
         <input type="hidden" name="giveaway" value="${esc(giveaway.slug)}">
         <input type="hidden" name="form_token" value="${esc(token)}">
         <input type="hidden" name="device_entry" data-device-entry="${giveaway.id}" value="">
@@ -146,14 +148,15 @@ export function renderPickerEnter({ giveaways, selected, message, error, secret,
         <label class="hp">Company<input name="company_site" tabindex="-1" autocomplete="off"></label>
         <button class="btn" type="submit">Enter</button>
       </form>`;
-    return `<article class="card" id="${esc(giveaway.slug)}" data-giveaway="${esc(giveaway.slug)}">
+    return `<article class="card" id="${esc(giveaway.slug)}" data-giveaway="${esc(giveaway.slug)}" data-id="${giveaway.id}"${enteredNow ? ' data-entered="1"' : ""}>
       <h2>${esc(giveaway.title)}</h2>
       <p data-prize>${esc(prize)}</p>
       <p class="note" data-count></p>
       <p class="note" data-names></p>
       <p class="note" data-winner></p>
-      ${done}
-      ${form}
+      <div data-panel="done"${done ? "" : " hidden"}>${done}</div>
+      <div data-panel="closed" hidden><p class="banner">Entries are closed.</p></div>
+      <div data-panel="form"${done ? " hidden" : ""}>${done ? "" : form}</div>
     </article>`;
   }).join("");
   const body = `<div class="wrap"><p class="note">Friday, December 18, 2026 · 2:00–8:00 PM ET</p><h1>Enter the drawing</h1>
@@ -166,66 +169,193 @@ export function renderPickerEnter({ giveaways, selected, message, error, secret,
     <p class="note"><a href="/rules">Official rules</a></p></div>
     <script>
       const selected = ${JSON.stringify(selected || "")};
+      let enteredMap = {};
       try {
         const key = "giveaway-entered";
-        const map = JSON.parse(localStorage.getItem(key) || "{}");
+        enteredMap = JSON.parse(localStorage.getItem(key) || "{}");
         const known = ${JSON.stringify(remembered)};
-        Object.keys(known).forEach(function (id) { map[id] = known[id]; });
-        localStorage.setItem(key, JSON.stringify(map));
+        Object.keys(known).forEach(function (id) { enteredMap[id] = known[id]; });
+        localStorage.setItem(key, JSON.stringify(enteredMap));
         document.querySelectorAll("[data-device-entry]").forEach(function (input) {
           const id = input.getAttribute("data-device-entry");
-          if (map[id]) input.value = String(map[id]);
+          if (enteredMap[id] && !input.value) input.value = String(enteredMap[id]);
         });
       } catch (e) {}
-      function showMissing(){
-        document.querySelectorAll("[data-giveaway]").forEach((card) => card.remove());
+      function panel(card, name) { return card.querySelector('[data-panel="' + name + '"]'); }
+      function showMode(card, mode) {
+        ["done", "closed", "form"].forEach(function (name) {
+          const el = panel(card, name);
+          if (!el) return;
+          const hide = name !== mode;
+          if (el.hidden !== hide) el.hidden = hide;
+        });
+      }
+      function showMissing() {
+        document.querySelectorAll("[data-giveaway]").forEach(function (card) { card.remove(); });
         const empty = document.getElementById("empty");
         if (empty) empty.hidden = true;
         const missing = document.getElementById("missing");
         if (missing) missing.hidden = false;
       }
-      async function pull(){
+      function addHidden(form, name, value) {
+        const input = document.createElement("input");
+        input.type = "hidden";
+        input.name = name;
+        input.value = value || "";
+        form.appendChild(input);
+        return input;
+      }
+      function ensureForm(card, row) {
+        const wrap = panel(card, "form");
+        if (!wrap || wrap.querySelector("form")) return;
+        const form = document.createElement("form");
+        form.method = "post";
+        form.action = "/enter/" + row.slug;
+        addHidden(form, "giveaway", row.slug);
+        addHidden(form, "form_token", row.formToken || "");
+        const device = addHidden(form, "device_entry", "");
+        device.setAttribute("data-device-entry", String(row.id || ""));
+        if (enteredMap[row.id]) device.value = String(enteredMap[row.id]);
+        function labeled(text, input, klass) {
+          const label = document.createElement("label");
+          if (klass) label.className = klass;
+          if (text) label.appendChild(document.createTextNode(text));
+          label.appendChild(input);
+          form.appendChild(label);
+        }
+        const name = document.createElement("input");
+        name.name = "name";
+        name.required = true;
+        name.maxLength = 60;
+        name.autocomplete = "name";
+        labeled("Name", name, "");
+        const email = document.createElement("input");
+        email.name = "email";
+        email.type = "email";
+        email.required = true;
+        email.maxLength = 200;
+        email.autocomplete = "email";
+        labeled("Email", email, "");
+        ["us", "adult"].forEach(function (field, index) {
+          const box = document.createElement("input");
+          box.type = "checkbox";
+          box.name = field;
+          box.value = "yes";
+          box.required = true;
+          const span = document.createElement("span");
+          span.textContent = index === 0 ? "I live in the United States" : "I am 18 or older";
+          const label = document.createElement("label");
+          label.className = "prize";
+          label.appendChild(box);
+          label.appendChild(span);
+          form.appendChild(label);
+        });
+        const company = document.createElement("input");
+        company.name = "company_site";
+        company.tabIndex = -1;
+        company.autocomplete = "off";
+        const trap = document.createElement("label");
+        trap.className = "hp";
+        trap.appendChild(document.createTextNode("Company"));
+        trap.appendChild(company);
+        form.appendChild(trap);
+        const button = document.createElement("button");
+        button.className = "btn";
+        button.type = "submit";
+        button.textContent = "Enter";
+        form.appendChild(button);
+        wrap.appendChild(form);
+      }
+      function buildCard(row) {
+        const card = document.createElement("article");
+        card.className = "card";
+        card.id = row.slug;
+        card.setAttribute("data-giveaway", row.slug);
+        if (row.id) card.setAttribute("data-id", String(row.id));
+        const title = document.createElement("h2");
+        card.appendChild(title);
+        const prize = document.createElement("p");
+        prize.setAttribute("data-prize", "");
+        card.appendChild(prize);
+        ["count", "names", "winner"].forEach(function (name) {
+          const note = document.createElement("p");
+          note.className = "note";
+          note.setAttribute("data-" + name, "");
+          card.appendChild(note);
+        });
+        ["done", "closed", "form"].forEach(function (name) {
+          const el = document.createElement("div");
+          el.setAttribute("data-panel", name);
+          el.hidden = true;
+          if (name === "closed") {
+            const banner = document.createElement("p");
+            banner.className = "banner";
+            banner.textContent = "Entries are closed.";
+            el.appendChild(banner);
+          }
+          card.appendChild(el);
+        });
+        document.getElementById("cards").appendChild(card);
+        return card;
+      }
+      function paint(row) {
+        if (!row || !row.slug || (row.kind && row.kind !== "normal" && row.kind !== "practice")) return;
+        let card = document.querySelector('[data-giveaway="' + row.slug + '"]');
+        if (!card) card = buildCard(row);
+        const title = card.querySelector("h2");
+        if (title) title.textContent = row.title || "";
+        const prize = card.querySelector("[data-prize]");
+        if (prize) prize.textContent = row.prize ? (row.sponsor ? row.prize + " · " + row.sponsor : row.prize) : "";
+        const count = card.querySelector("[data-count]");
+        const n = Number(row.count) || 0;
+        if (count) count.textContent = n + (n === 1 ? " entry" : " entries");
+        const names = card.querySelector("[data-names]");
+        if (names) names.textContent = (row.names || []).join(" · ");
+        const winner = card.querySelector("[data-winner]");
+        if (winner) winner.textContent = row.winner ? "Winner: " + row.winner : "";
+        const mode = card.getAttribute("data-entered") === "1" ? "done" : (row.accepting ? "form" : "closed");
+        if (mode === "form") ensureForm(card, row);
+        showMode(card, mode);
+      }
+      function syncChrome() {
+        const missing = document.getElementById("missing");
+        const empty = document.getElementById("empty");
+        if (missing && !missing.hidden) {
+          if (empty) empty.hidden = true;
+          return;
+        }
+        if (empty) empty.hidden = Boolean(document.querySelector("[data-giveaway]"));
+      }
+      let pulling = false;
+      async function pull() {
+        if (pulling) return;
+        pulling = true;
         try {
           if (selected) {
             const one = await fetch("/api/giveaways/" + encodeURIComponent(selected) + "/state?t=" + Date.now(), { cache: "no-store" });
             if (one.status === 404) { showMissing(); return; }
-            if (one.ok) {
-              const row = await one.json();
-              const card = document.querySelector('[data-giveaway="' + selected + '"]');
-              if (row.accepting && !card) { location.reload(); return; }
-              if (row.accepting === false && card) card.remove();
-            }
+            if (one.ok) paint(await one.json());
+          } else {
+            const res = await fetch("/api/giveaways/board?t=" + Date.now(), { cache: "no-store" });
+            if (!res.ok) return;
+            const data = await res.json();
+            const rows = data.giveaways || [];
+            const seen = {};
+            rows.forEach(function (row) { if (row.slug) seen[row.slug] = true; paint(row); });
+            document.querySelectorAll("[data-giveaway]").forEach(function (card) {
+              const slug = card.getAttribute("data-giveaway");
+              if (seen[slug]) return;
+              showMode(card, card.getAttribute("data-entered") === "1" ? "done" : "closed");
+            });
           }
-          const res = await fetch("/api/giveaways/board?t=" + Date.now(), { cache: "no-store" });
-          if (!res.ok) return;
-          const data = await res.json();
-          const rows = data.giveaways || [];
-          document.querySelectorAll("[data-giveaway]").forEach((card) => {
-            const slug = card.getAttribute("data-giveaway");
-            const row = rows.find((item) => item.slug === slug);
-            if (!row) { card.remove(); return; }
-            const title = card.querySelector("h2");
-            if (title) title.textContent = row.title || "";
-            const prize = card.querySelector("[data-prize]");
-            if (prize) prize.textContent = row.prize ? (row.sponsor ? row.prize + " · " + row.sponsor : row.prize) : "";
-            const count = card.querySelector("[data-count]");
-            const n = Number(row.count) || 0;
-            if (count) count.textContent = n + (n === 1 ? " entry" : " entries");
-            const names = card.querySelector("[data-names]");
-            if (names) names.textContent = (row.names || []).join(" · ");
-            const winner = card.querySelector("[data-winner]");
-            if (winner) winner.textContent = row.winner ? "Winner: " + row.winner : "";
-          });
-          if (rows.some((row) => row.accepting !== false && !document.querySelector('[data-giveaway="' + row.slug + '"]') && (!selected || row.slug === selected))) location.reload();
-          const empty = document.getElementById("empty");
           const missing = document.getElementById("missing");
-          const hasCard = Boolean(document.querySelector("[data-giveaway]"));
-          if (empty) empty.hidden = hasCard || (missing && !missing.hidden);
-          if (missing && hasCard) missing.hidden = true;
+          if (missing && missing.hidden === false && document.querySelector("[data-giveaway]")) missing.hidden = true;
+          syncChrome();
         } catch (e) {}
+        finally { pulling = false; }
       }
       pull();
-      setInterval(pull, 1000);
+      setInterval(pull, 2000);
     </script>`;
   return page("Enter the drawing", body);
 }
@@ -401,23 +531,50 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
       });
       const go = document.getElementById("spin-go");
       if (go) go.onclick = function () { const field = document.getElementById("spin-name"); spinTo(field ? field.value : ""); };
-      function applyState(data){
-        const latest = (data.winners || []).slice(-1)[0] || "";
-        if (latest && latest !== revealedName && latest !== spinningFor) {
-          boot.place = (data.winners || []).length || boot.place;
-          boot.total = Number(data.winnersCount) || boot.total;
-          window.runDrawSpin(latest, data.names || []);
+      function applySponsor(data) {
+        const credit = data.sponsorCredit;
+        let presented = document.getElementById("presented");
+        if (!credit || !credit.logo) {
+          if (presented) presented.hidden = true;
           return;
         }
         const title = document.getElementById("draw-title");
+        if (!presented && title) {
+          presented = document.createElement("p");
+          presented.className = "presented";
+          presented.id = "presented";
+          const label = document.createElement("span");
+          label.className = "credit";
+          label.textContent = "Presented by";
+          presented.appendChild(label);
+          title.insertAdjacentElement("afterend", presented);
+        }
+        if (!presented) return;
+        presented.hidden = false;
+        let pill = presented.querySelector(".logo-pill");
+        const wantLink = Boolean(credit.href);
+        if (!pill || (wantLink && pill.tagName !== "A") || (!wantLink && pill.tagName === "A")) {
+          const next = document.createElement(wantLink ? "a" : "span");
+          next.className = "logo-pill";
+          next.appendChild(document.createElement("img"));
+          if (pill) pill.replaceWith(next);
+          else presented.appendChild(next);
+          pill = next;
+        }
+        pill.className = "logo-pill" + (credit.ink ? " ink" : "");
+        if (wantLink) pill.href = credit.href;
+        const img = pill.querySelector("img");
+        if (img.getAttribute("src") !== credit.logo) img.setAttribute("src", credit.logo);
+        img.alt = credit.name || "";
+      }
+      function applyChrome(data) {
+        const title = document.getElementById("draw-title");
         if (title && data.title) title.textContent = data.title;
+        applySponsor(data);
         const n = Number(data.count) || 0;
         const count = document.getElementById("count");
         if (count) count.textContent = n + " " + (n === 1 ? "entry" : "entries");
-        roster = (data.names || []).filter(function (name) { return name && name !== latest; }).slice(0, 40);
-        if (spinState.preset && spinState.preset !== latest && roster.indexOf(spinState.preset) < 0) roster.push(spinState.preset);
-        if (!window.spinBusy && banner.hidden) show(roster, cursor);
-        const showCode = boot.accepting && data.status === "open";
+        const showCode = data.accepting === true;
         const qrImage = document.getElementById("qr-image");
         const entryLink = document.getElementById("entry-link");
         const qrClosed = document.getElementById("qr-closed");
@@ -425,6 +582,19 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
         if (entryLink) entryLink.hidden = !showCode;
         if (qrClosed) qrClosed.hidden = showCode;
         if (data.winnersCount) boot.total = Number(data.winnersCount) || boot.total;
+      }
+      function applyState(data){
+        applyChrome(data);
+        const latest = (data.winners || []).slice(-1)[0] || "";
+        if (latest && latest !== revealedName && latest !== spinningFor) {
+          boot.place = (data.winners || []).length || boot.place;
+          boot.total = Number(data.winnersCount) || boot.total;
+          window.runDrawSpin(latest, data.names || []);
+          return;
+        }
+        roster = (data.names || []).filter(function (name) { return name && name !== latest; }).slice(0, 40);
+        if (spinState.preset && spinState.preset !== latest && roster.indexOf(spinState.preset) < 0) roster.push(spinState.preset);
+        if (!window.spinBusy && banner.hidden) show(roster, cursor);
       }
       function showGone(){
         const gone = document.getElementById("draw-gone");
