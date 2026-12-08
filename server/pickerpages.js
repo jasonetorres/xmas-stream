@@ -1,4 +1,4 @@
-import { formToken } from "./picker.js";
+import { formToken, giveawayKind } from "./picker.js";
 import { siteUrl } from "./campaign.js";
 
 function esc(value) {
@@ -80,6 +80,7 @@ export function renderPickerEnter({ giveaways, selected, message, error, secret 
     const token = formToken(secret, giveaway.id, openedAt);
     return `<article class="card" id="${esc(giveaway.slug)}">
       <h2>${esc(giveaway.title)}</h2>
+      ${giveawayKind(giveaway) === "practice" ? `<p class="banner">Practice round, no prize</p>` : ""}
       ${giveaway.prize ? `<p>${esc(giveaway.prize)}${giveaway.sponsor ? ` · ${esc(giveaway.sponsor)}` : ""}</p>` : ""}
       <form method="post" action="/enter/${esc(giveaway.slug)}">
         <input type="hidden" name="giveaway" value="${esc(giveaway.slug)}">
@@ -105,14 +106,16 @@ export function renderPickerEnter({ giveaways, selected, message, error, secret 
 export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl, testSpin }) {
   const shortUrl = entryUrl.replace(/^https?:\/\//, "");
   const names = reveal ? [...(reveal.decoys || []), reveal.winner] : [];
-  const practice = testSpin || { allowed: false, dummies: [], reel: [] };
-  const testPanel = practice.allowed
-    ? `<label>Name<input id="test-name" maxlength="80" autocomplete="off"></label><div id="test-picks">${practice.dummies.map((name) => `<button class="btn ghost" type="button" data-test-name="${esc(name)}">${esc(name)}</button>`).join("")}</div><button class="btn" type="button" id="test-go">Spin</button>`
+  const rehearsal = testSpin || { allowed: false, dummies: [], reel: [], record: false };
+  const testPanel = rehearsal.allowed
+    ? `<label>Name<input id="test-name" maxlength="80" autocomplete="off"></label><div id="test-picks">${rehearsal.dummies.map((name) => `<button class="btn ghost" type="button" data-test-name="${esc(name)}">${esc(name)}</button>`).join("")}</div><button class="btn" type="button" id="test-go">Spin</button>`
     : `<p id="test-block">Not available: this drawing has real entries</p>`;
-  const qrBlock = Number(giveaway.scripted) ? "" : `<img class="qr" alt="QR code for the entry page" src="${esc(qr)}"><p>${esc(shortUrl)}</p>`;
+  const kind = giveawayKind(giveaway);
+  const qrBlock = kind === "scripted" ? "" : `<img class="qr" alt="QR code for the entry page" src="${esc(qr)}"><p>${esc(shortUrl)}</p>`;
   const body = `<div class="stage">
       <p class="note">Drawing</p>
       <h1>${esc(giveaway.title)}</h1>
+      ${kind === "practice" ? `<p class="banner">Practice round, no prize</p>` : ""}
       <p class="count" id="count">${count} ${count === 1 ? "entry" : "entries"}</p>
       ${error ? `<p class="banner">${esc(error)}</p>` : ""}
       ${qrBlock}
@@ -140,7 +143,7 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
         function tick(){ spin.textContent = reel[i % reel.length] || winner; i++; delay = Math.min(420, delay + 18); if (delay < 420) setTimeout(tick, delay); else { spin.textContent = winner; burst(); } }
         tick();
       };
-      const testSpin = ${JSON.stringify({ allowed: practice.allowed, reel: practice.reel })};
+      const testSpin = ${JSON.stringify({ allowed: rehearsal.allowed, record: Boolean(rehearsal.record), reel: rehearsal.reel })};
       const overlay = document.getElementById("test-spin");
       function openTest(){ overlay.hidden = false; const field = document.getElementById("test-name"); if (field) field.focus(); }
       function closeTest(){ overlay.hidden = true; }
@@ -155,9 +158,13 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
         button.onclick = function () { document.getElementById("test-name").value = button.getAttribute("data-test-name"); };
       });
       const go = document.getElementById("test-go");
-      if (go) go.onclick = function () {
+      if (go) go.onclick = async function () {
         const name = (document.getElementById("test-name").value || "").trim();
         if (!name || !testSpin.allowed) return;
+        if (testSpin.record) {
+          const res = await fetch("/draw/${esc(giveaway.slug)}/practice-spin", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "name=" + encodeURIComponent(name) });
+          if (!res.ok) return;
+        }
         closeTest();
         window.runDrawSpin(name, testSpin.reel.filter(function (item) { return item !== name; }));
       };
@@ -173,10 +180,10 @@ export function renderGiveawayAdmin({ giveaways, entriesById, winnersById, flash
   const cards = giveaways.map((giveaway) => {
     const entries = entriesById.get(Number(giveaway.id)) || [];
     const winners = winnersById.get(Number(giveaway.id)) || [];
-    const rows = entries.map((entry) => `<tr><td>${esc(entry.name)}</td><td>${esc(entry.email)}</td><td>${esc(when(entry.created_at))}</td><td>${Number(entry.is_dummy) ? `<span class="flag">Dummy</span>` : ""}${Number(entry.flagged) ? `<span class="flag">Flagged</span>` : ""}</td><td><form method="post" action="/admin/giveaways/remove-entry"><input type="hidden" name="id" value="${entry.id}"><button class="btn ghost" type="submit">Remove</button></form></td></tr>`).join("");
+    const rows = entries.map((entry) => `<tr><td>${esc(entry.name)}</td><td>${esc(entry.email)}</td><td>${esc(when(entry.created_at))}</td><td>${Number(entry.is_practice) ? `<span class="flag">Practice</span>` : ""}${Number(entry.is_dummy) ? `<span class="flag">Dummy</span>` : ""}${Number(entry.flagged) ? `<span class="flag">Flagged</span>` : ""}</td><td><form method="post" action="/admin/giveaways/remove-entry"><input type="hidden" name="id" value="${entry.id}"><button class="btn ghost" type="submit">Remove</button></form></td></tr>`).join("");
     const won = winners.map((winner) => `<li>${esc(winner.name)}${winner.email ? ` · ${esc(winner.email)}` : ""} · ${esc(winner.status)} · ${esc(when(winner.drawn_at))}</li>`).join("");
     return `<article class="card" id="giveaway-${esc(giveaway.slug)}">
-      <p class="note">${esc(giveaway.status)}${Number(giveaway.scripted) ? " · Scripted" : ""} · ${esc(giveaway.slug)}</p>
+      <p class="note">${esc(giveaway.status)}${giveawayKind(giveaway) === "scripted" ? " · Scripted" : ""}${giveawayKind(giveaway) === "practice" ? " · Practice" : ""} · ${esc(giveaway.slug)}</p>
       <h2>${esc(giveaway.title)}</h2>
       <div class="row">
         <form method="post" action="/admin/giveaways/open"><input type="hidden" name="id" value="${giveaway.id}"><button class="btn" type="submit">Open entries</button></form>
@@ -197,7 +204,7 @@ export function renderGiveawayAdmin({ giveaways, entriesById, winnersById, flash
         <label>Sponsor<input name="sponsor" maxlength="80" value="${esc(giveaway.sponsor)}"></label>
         <label>Prize<input name="prize" maxlength="200" value="${esc(giveaway.prize)}"></label>
         <label>Winners<input name="winners_count" type="number" min="1" max="20" value="${esc(giveaway.winners_count)}"></label>
-        <label class="prize"><input type="checkbox" name="scripted" value="yes" ${Number(giveaway.scripted) ? "checked" : ""}><span>Scripted round. No public entries. The draw lands on the preset name.</span></label>
+        <label>Type<select name="kind"><option value="normal" ${giveawayKind(giveaway) === "normal" ? "selected" : ""}>Normal prize</option><option value="scripted" ${giveawayKind(giveaway) === "scripted" ? "selected" : ""}>Scripted</option><option value="practice" ${giveawayKind(giveaway) === "practice" ? "selected" : ""}>Practice</option></select></label>
         <label>Preset winner display name<input name="preset_name" maxlength="80" value="${esc(giveaway.preset_name)}"></label>
         <label>Preset winner email, optional<input name="preset_email" maxlength="200" value="${esc(giveaway.preset_email)}"></label>
         <label>Decoy names, one per line<textarea name="decoys">${esc(giveaway.decoys)}</textarea></label>
@@ -219,6 +226,7 @@ export function renderGiveawayAdmin({ giveaways, entriesById, winnersById, flash
         <label>Sponsor<input name="sponsor" maxlength="80"></label>
         <label>Prize<input name="prize" maxlength="200"></label>
         <label>Winners<input name="winners_count" type="number" min="1" max="20" value="1"></label>
+        <label>Type<select name="kind"><option value="normal">Normal prize</option><option value="scripted">Scripted</option><option value="practice">Practice</option></select></label>
         <button class="btn" type="submit">Create draft</button>
       </form>
     </article>

@@ -106,6 +106,7 @@ function schema(dialect) {
       winners_count INTEGER NOT NULL DEFAULT 1,
       status TEXT NOT NULL DEFAULT 'draft',
       scripted INTEGER NOT NULL DEFAULT 0,
+      kind TEXT NOT NULL DEFAULT 'normal',
       preset_name TEXT NOT NULL DEFAULT '',
       preset_email TEXT NOT NULL DEFAULT '',
       decoys TEXT NOT NULL DEFAULT '',
@@ -121,6 +122,7 @@ function schema(dialect) {
       ip_hash TEXT NOT NULL DEFAULT '',
       flagged INTEGER NOT NULL DEFAULT 0,
       is_dummy INTEGER NOT NULL DEFAULT 0,
+      is_practice INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       UNIQUE (giveaway_id, email_key)
     )`,
