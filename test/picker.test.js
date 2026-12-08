@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import test from "node:test";
 import { createApp } from "../server/app.js";
-import { MIN_FILL_MS } from "../server/picker.js";
+import { MIN_FILL_MS, seedGiveaways } from "../server/picker.js";
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -34,10 +34,12 @@ test("giveaway name picker guardrails, draw, and scripted rounds", async (t) => 
   assert.equal(mux.prize, "Apple Mac mini (M6)");
   assert.equal(Number(mux.winners_count), 1);
   assert.equal(mux.status, "draft");
-  const keys = await app.db.get("SELECT winners_count FROM giveaways WHERE slug = ?", ["wemakedevs-keychron"]);
+  const keys = await app.db.get("SELECT winners_count, title FROM giveaways WHERE slug = ?", ["wemakedevs-keychron"]);
   assert.equal(Number(keys.winners_count), 5);
-  const cards = await app.db.get("SELECT winners_count, prize FROM giveaways WHERE slug = ?", ["torc-amazon"]);
+  assert.equal(keys.title, "5 Keychron keyboards from WeMakeDevs");
+  const cards = await app.db.get("SELECT winners_count, prize, title FROM giveaways WHERE slug = ?", ["torc-amazon"]);
   assert.equal(cards.prize, "Two $100 Amazon gift cards");
+  assert.equal(cards.title, "2 × $100 Amazon gift cards from Torc");
   assert.equal(Number(cards.winners_count), 2);
 
   const closed = await fetch(`${base}/enter/mux-mac-mini`, {
@@ -517,4 +519,67 @@ test("practice and scripted draws land on the preset name", async (t) => {
   await fetch(`${base}/draw/mux-mac-mini`, { method: "POST", headers: { ...origin, cookie }, body: "" });
   const ignored = await app.db.get("SELECT name FROM giveaway_winners WHERE giveaway_id = ? AND status = 'winner'", [prize.id]);
   assert.equal(ignored.name, "Jane D.");
+  const warned = await (await fetch(`${base}/admin/giveaways/mux-mac-mini`, { headers: { cookie } })).text();
+  assert.match(warned, /Preset winners only work on Practice or Scripted drawings\./);
+});
+
+test("multi-winner drawings keep each winner until reset", async (t) => {
+  const app = await createApp({
+    SESSION_SECRET: "test-secret-test-secret",
+    ADMIN_CODE: "admin-test-code",
+    SPONSOR_CODE: "sponsor-test-code",
+    SQLITE_PATH: ":memory:",
+  });
+  const server = http.createServer((req, res) => app.handle(req, res));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  t.after(async () => {
+    server.close();
+    await app.close();
+  });
+  const origin = { "content-type": "application/x-www-form-urlencoded", origin: base };
+  const login = await fetch(`${base}/admin/login`, { method: "POST", headers: origin, body: "code=admin-test-code", redirect: "manual" });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const list = await (await fetch(`${base}/admin/giveaways`, { headers: { cookie } })).text();
+  assert.match(list, /5 winners/);
+  assert.match(list, /2 winners/);
+  const torc = await app.db.get("SELECT id FROM giveaways WHERE slug = ?", ["torc-amazon"]);
+  const now = new Date().toISOString();
+  for (const [name, email] of [["Ada Lovelace", "ada-torc@example.com"], ["Grace Hopper", "grace-torc@example.com"], ["Jane Doe", "jane-torc@example.com"]]) {
+    await app.db.run(
+      `INSERT INTO giveaway_entries (giveaway_id, name, email, email_key, ip_hash, flagged, is_dummy, is_practice, created_at)
+       VALUES (?, ?, ?, ?, '', 0, 0, 0, ?)`,
+      [torc.id, name, email, email, now]
+    );
+  }
+  await fetch(`${base}/draw/torc-amazon`, { method: "POST", headers: { ...origin, cookie }, body: "" });
+  const second = await (await fetch(`${base}/draw/torc-amazon`, { method: "POST", headers: { ...origin, cookie }, body: "" })).text();
+  assert.match(second, /2 gift cards to give away/);
+  assert.match(second, /Winner 2 of 2/);
+  const state = await (await fetch(`${base}/api/giveaways/torc-amazon/state`)).json();
+  assert.equal(state.winners.length, 2);
+  assert.equal(state.winnersCount, 2);
+  assert.equal(state.winner, state.winners[1]);
+  const first = state.winners[0];
+  const full = await (await fetch(`${base}/draw/torc-amazon`, { method: "POST", headers: { ...origin, cookie }, body: "" })).text();
+  assert.match(full, /already picked/);
+  await fetch(`${base}/draw/torc-amazon`, { method: "POST", headers: { ...origin, cookie }, body: "redraw=yes" });
+  const replaced = await (await fetch(`${base}/api/giveaways/torc-amazon/state`)).json();
+  assert.equal(replaced.winners.length, 2);
+  assert.equal(replaced.winners[0], first);
+  await fetch(`${base}/admin/giveaways/reset`, { method: "POST", headers: { ...origin, cookie }, body: `id=${torc.id}` });
+  const cleared = await (await fetch(`${base}/api/giveaways/torc-amazon/state`)).json();
+  assert.deepEqual(cleared.winners, []);
+  const keys = await (await fetch(`${base}/draw/wemakedevs-keychron`, { headers: { cookie } })).text();
+  assert.match(keys, /5 keyboards to give away/);
+  const nowIso = new Date().toISOString();
+  await app.db.run(
+    `INSERT INTO giveaways (slug, title, sponsor, prize, winners_count, status, scripted, kind, preset_name, preset_email, decoys, created_at, updated_at)
+     VALUES ('test', 'test', '', '', 1, 'draft', 0, 'normal', 'Roxy', '', '', ?, ?)`,
+    [nowIso, nowIso]
+  );
+  await seedGiveaways(app.db);
+  const practice = await app.db.get("SELECT kind, scripted FROM giveaways WHERE slug = ?", ["test"]);
+  assert.equal(practice.kind, "practice");
+  assert.equal(Number(practice.scripted), 0);
 });
