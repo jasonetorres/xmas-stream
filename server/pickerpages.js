@@ -59,8 +59,9 @@ summary { cursor:pointer; font-weight:700; }
 table { width:100%; border-collapse:collapse; margin-top:8px; }
 td, th { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:top; font-size:0.92rem; }
 body.stage { overflow:hidden; height:100vh; }
-.board { width:1920px; height:1080px; position:absolute; left:50%; top:50%; display:grid; grid-template-columns:1fr 560px; grid-template-rows:200px 1fr; gap:24px 48px; padding:48px 72px 64px; box-sizing:border-box; }
-.board h1 { grid-column:1 / -1; margin:0; font-size:84px; line-height:1.05; text-align:center; max-width:none; }
+.board { width:1920px; height:1080px; position:absolute; left:50%; top:50%; display:flex; flex-direction:column; justify-content:center; align-items:stretch; gap:40px; padding:43px 64px; box-sizing:border-box; }
+.board h1 { margin:0; font-size:84px; line-height:1.05; text-align:center; max-width:none; }
+.cards { display:grid; grid-template-columns:1fr 520px; gap:40px; height:740px; min-height:0; }
 .reel { position:relative; height:100%; min-height:0; overflow:hidden; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; border-radius:40px; background:#fffbedcc; border:3px solid var(--line); box-shadow:0 10px 0 #254f5514; }
 .rail { height:100%; min-height:0; display:flex; flex-direction:column; justify-content:space-between; gap:28px; }
 .qr-card, .count-card { border-radius:36px; background:#fffbed; border:3px solid #fbd475; text-align:center; box-shadow:0 8px 0 #254f5512; }
@@ -80,7 +81,7 @@ body.stage { overflow:hidden; height:100vh; }
 .win-flag[hidden] { display:none; }
 .snow { pointer-events:none; position:fixed; inset:0; background-image:radial-gradient(circle, #fff 1.2px, transparent 1.4px); background-size:90px 120px; opacity:.55; }
 #confetti { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
-.controls { position:fixed; left:50%; bottom:16px; transform:translateX(-50%); display:flex; gap:8px; align-items:center; padding:8px 14px; border-radius:999px; background:#fffbed; border:2px solid var(--line); opacity:0; pointer-events:none; z-index:6; }
+.controls { position:fixed; left:50%; bottom:4vh; transform:translateX(-50%); display:flex; gap:8px; align-items:center; margin:0; padding:8px 14px; border-radius:999px; background:#fffbed; border:2px solid var(--line); opacity:0; pointer-events:none; z-index:6; }
 body.stage:hover .controls, .controls.on { opacity:1; pointer-events:auto; }
 #spin-hotspot { position:fixed; top:0; right:0; width:28px; height:28px; padding:0; border:0; background:transparent; opacity:0; cursor:pointer; z-index:7; }
 #spin-overlay { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:#254f55cc; z-index:8; }
@@ -243,6 +244,7 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
   const qrBlock = `${qrImage}<p class="url" id="entry-link"${accepting ? "" : " hidden"}>${prettyUrl}</p><p class="closed" id="qr-closed"${accepting ? " hidden" : ""}>Entries closed</p>`;
   const body = `<div class="board" id="board">
       <h1 id="draw-title">${esc(giveaway.title)}</h1>
+      <div class="cards">
       <div class="reel" id="reel">
         ${prizeLine ? `<p class="give" id="give-line">${esc(prizeLine)}</p>` : `<p class="give" id="give-line" hidden></p>`}
         <p class="win-flag" id="winner-banner" hidden></p>
@@ -255,6 +257,7 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
         <div class="qr-card">${qrBlock}</div>
         <div class="count-card"><p class="count" id="count">${count} ${count === 1 ? "entry" : "entries"}</p></div>
       </aside>
+      </div>
     </div>
     <div class="controls" id="controls">
       ${error ? `<p class="banner">${esc(error)}</p>` : ""}
