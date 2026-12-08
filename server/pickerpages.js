@@ -54,7 +54,15 @@ td, th { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); 
 body.stage { overflow:hidden; height:100vh; }
 .board { width:1920px; height:1080px; position:absolute; left:50%; top:50%; display:grid; grid-template-columns:1fr 560px; grid-template-rows:200px 1fr; gap:24px 48px; padding:48px 72px 64px; box-sizing:border-box; }
 .board h1 { grid-column:1 / -1; margin:0; font-size:84px; line-height:1.05; text-align:center; max-width:none; }
-.reel { position:relative; height:700px; overflow:hidden; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; border-radius:40px; background:#fffbedcc; border:3px solid var(--line); box-shadow:0 10px 0 #254f5514; }
+.reel { position:relative; height:100%; min-height:0; overflow:hidden; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; border-radius:40px; background:#fffbedcc; border:3px solid var(--line); box-shadow:0 10px 0 #254f5514; }
+.rail { height:100%; min-height:0; display:flex; flex-direction:column; justify-content:space-between; gap:28px; }
+.qr-card, .count-card { border-radius:36px; background:#fffbed; border:3px solid #fbd475; text-align:center; box-shadow:0 8px 0 #254f5512; }
+.qr-card { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:28px 24px 20px; }
+.qr-card img.qr { width:100%; height:auto; max-height:100%; object-fit:contain; background:#fff; border-radius:24px; padding:12px; box-sizing:border-box; }
+.qr-card .url { margin:16px 0 0; font-size:22px; line-height:1.3; }
+.qr-card .closed { margin:0; font-size:42px; font-weight:700; }
+.count-card { flex:0 0 auto; padding:28px 20px; }
+.count-card .count { margin:0; font-size:42px; font-weight:700; color:var(--gold); }
 .slot { width:100%; line-height:1.05; }
 .slot.prev, .slot.next { height:110px; font-size:40px; opacity:.32; }
 .slot.now { min-height:180px; font-size:112px; font-weight:700; }
@@ -62,10 +70,6 @@ body.stage { overflow:hidden; height:100vh; }
 .strip { width:100%; margin:12px 0 0; padding:0 28px; font-size:22px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .win-flag { margin:0 0 8px; font-size:54px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--gold); }
 .win-flag[hidden] { display:none; }
-.side { align-self:center; padding:36px 28px; border-radius:36px; background:#fffbed; border:3px solid #fbd475; text-align:center; box-shadow:0 8px 0 #254f5512; }
-.side img.qr { width:340px; height:auto; background:#fff; border-radius:24px; padding:12px; }
-.side .url { margin:14px 0 0; font-size:28px; word-break:break-all; }
-.side .count { margin:18px 0 0; font-size:40px; font-weight:700; color:var(--gold); }
 .snow { pointer-events:none; position:fixed; inset:0; background-image:radial-gradient(circle, #fff 1.2px, transparent 1.4px); background-size:90px 120px; opacity:.55; }
 #confetti { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 .controls { position:fixed; left:50%; bottom:16px; transform:translateX(-50%); display:flex; gap:8px; align-items:center; padding:8px 14px; border-radius:999px; background:#fffbed; border:2px solid var(--line); opacity:0; pointer-events:none; z-index:6; }
@@ -204,7 +208,10 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
   const place = reveal?.place || winners.length || 0;
   const banner = total > 1 && place > 0 ? `Winner ${place} of ${total}` : "Winner!";
   const prizeLine = giveawayPrizeLine(giveaway);
-  const qrBlock = kind === "scripted" ? "" : `<img class="qr" alt="QR code for the entry page" src="${esc(qr)}"><p class="url" id="entry-link">${esc(shortUrl)}</p>`;
+  const accepting = giveaway.status === "open" && kind !== "scripted";
+  const qrImage = kind === "scripted" ? "" : `<img class="qr" id="qr-image" alt="QR code for the entry page" src="${esc(qr)}"${accepting ? "" : " hidden"}>`;
+  const prettyUrl = esc(shortUrl).replace("/enter/", "<br>/enter/");
+  const qrBlock = `${qrImage}<p class="url" id="entry-link"${accepting ? "" : " hidden"}>${prettyUrl}</p><p class="closed" id="qr-closed"${accepting ? " hidden" : ""}>Entries closed</p>`;
   const body = `<div class="board" id="board">
       <h1 id="draw-title">${esc(giveaway.title)}</h1>
       <div class="reel" id="reel">
@@ -216,9 +223,9 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
         <p class="strip" id="winner-strip">${winners.map((name) => esc(name)).join(" · ")}</p>
         <canvas id="confetti" width="1200" height="700"></canvas>
       </div>
-      <aside class="side">
-        ${qrBlock}
-        <p class="count" id="count">${count} ${count === 1 ? "entry" : "entries"}</p>
+      <aside class="rail">
+        <div class="qr-card">${qrBlock}</div>
+        <div class="count-card"><p class="count" id="count">${count} ${count === 1 ? "entry" : "entries"}</p></div>
       </aside>
     </div>
     <div class="controls" id="controls">
@@ -228,7 +235,7 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
     <button id="spin-hotspot" type="button"></button>
     <div id="spin-overlay" hidden><div id="spin-panel">${spinPanel}</div></div>
     <script>
-      const boot = ${JSON.stringify({ names: names.slice(0, 40), preset, revealWinner: reveal?.winner || "", revealReel: reelNames, place, total, winners })};
+      const boot = ${JSON.stringify({ names: names.slice(0, 40), preset, revealWinner: reveal?.winner || "", revealReel: reelNames, place, total, winners, accepting: kind !== "scripted" })};
       const board = document.getElementById("board");
       function fit(){ const scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080); board.style.transform = "translate(-50%, -50%) scale(" + scale + ")"; }
       fit();
@@ -328,6 +335,13 @@ export function renderDrawScreen({ giveaway, count, qr, reveal, error, entryUrl,
           if (!window.spinBusy && banner.hidden) show(roster, cursor);
           const strip = document.getElementById("winner-strip");
           if (strip && !window.spinBusy) strip.textContent = (data.winners || []).join(" · ");
+          const showCode = boot.accepting && data.status === "open";
+          const qrImage = document.getElementById("qr-image");
+          const entryLink = document.getElementById("entry-link");
+          const qrClosed = document.getElementById("qr-closed");
+          if (qrImage) qrImage.hidden = !showCode;
+          if (entryLink) entryLink.hidden = !showCode;
+          if (qrClosed) qrClosed.hidden = showCode;
           if (Array.isArray(data.winners)) boot.winners = data.winners;
           if (data.winnersCount) boot.total = Number(data.winnersCount) || boot.total;
         } catch (e) {}
