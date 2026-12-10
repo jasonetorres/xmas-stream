@@ -35,7 +35,7 @@ export const prizes = [
   { item: "All-access RenderATL ticket", from: "RenderATL" },
   { item: "Keychron keyboards", from: "WeMakeDevs", count: 5 },
   { item: "$5,000 cash", from: "Unkey" },
-  { item: "$1,500 cash", from: "Temporal" },
+  { item: "$500 cash", from: "Temporal" },
   { item: "$1,000 cash", from: "Coder" },
   { item: "$500 cash", from: "Resend" },
   { item: "$350 donation", from: "Infinite Red" },
