@@ -670,7 +670,7 @@ const SEED = [
     x_handle: "_christinacodes",
     prize_details: "$500 cash",
   },
-  { slug: "temporal", name: "Temporal", tier: "gold", prize_details: "$1,500 cash" },
+  { slug: "temporal", name: "Temporal", tier: "gold", prize_details: "$500 cash" },
   { slug: "infinite-red", name: "Infinite Red", tier: "community", prize_details: "$350 donation" },
 ];
 

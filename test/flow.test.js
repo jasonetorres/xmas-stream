@@ -376,7 +376,7 @@ test("sponsor portal flow", async (t) => {
   assert.match(home.text, /<h3>Silver<\/h3>[\s\S]*src="\/logos\/resend-wordmark-black\.svg"[\s\S]*Resend[\s\S]*\$500 cash/);
   assert.match(home.text, /<h3>Community<\/h3>[\s\S]*<div class="logo-slot"><img src="\/logos\/infinite-red\.svg"[\s\S]*Infinite Red[\s\S]*\$350 donation[\s\S]*href="https:\/\/infinite\.red"[\s\S]*src="\/logos\/randstad\.png"[\s\S]*Torc[\s\S]*Two \$100 Amazon gift cards[\s\S]*href="https:\/\/torc\.dev"/);
   assert.doesNotMatch(home.text.split("<h3>Silver</h3>")[1].split("<h3>")[0], /Torc|randstad/);
-  assert.match(home.text, /<h3>Gold<\/h3>[\s\S]*src="\/logos\/temporal-wordmark-dark\.svg"[\s\S]*Temporal[\s\S]*\$1,500 cash[\s\S]*href="https:\/\/temporal\.io"/);
+  assert.match(home.text, /<h3>Gold<\/h3>[\s\S]*src="\/logos\/temporal-wordmark-dark\.svg"[\s\S]*Temporal[\s\S]*\$500 cash[\s\S]*href="https:\/\/temporal\.io"/);
   assert.match(home.text, /href="https:\/\/resend\.com"/);
   assert.doesNotMatch(home.text, /Lucas Casarez|stock compensation|Guest:/);
   assertSponsorCards(home.text);
@@ -421,7 +421,7 @@ test("sponsor portal flow", async (t) => {
   assertSponsorCards(pitch.text);
   assert.match(pitch.text, /id="tier-silver"[\s\S]*Open · No timed block[\s\S]*CodeRabbit[\s\S]*src="\/logos\/renderatl-mark-dark\.svg"[\s\S]*All-access RenderATL ticket[\s\S]*src="\/logos\/resend-wordmark-black\.svg"[\s\S]*\$500 cash/);
   assert.doesNotMatch(pitch.text.split('id="tier-silver"')[1].split('id="tier-')[0], /Torc|randstad/);
-  assert.match(pitch.text, /id="tier-gold"[\s\S]*Open · 30-minute block[\s\S]*src="\/logos\/temporal-wordmark-dark\.svg"[\s\S]*\$1,500 cash/);
+  assert.match(pitch.text, /id="tier-gold"[\s\S]*Open · 30-minute block[\s\S]*src="\/logos\/temporal-wordmark-dark\.svg"[\s\S]*\$500 cash/);
   assert.doesNotMatch(pitch.text, /davekiss|_christinacodes|Dave Kiss|Christina/);
   assert.match(pitch.text, /id="tier-community"[\s\S]*Open · No timed block[\s\S]*src="\/logos\/infinite-red\.svg"[\s\S]*Infinite Red[\s\S]*\$350 donation[\s\S]*href="https:\/\/infinite\.red"[\s\S]*src="\/logos\/randstad\.png"[\s\S]*Torc[\s\S]*Two \$100 Amazon gift cards[\s\S]*href="https:\/\/torc\.dev"/);
   assert.match(pitch.text, /<b>\$350 donation<\/b><span>Infinite Red<\/span>/);
@@ -516,7 +516,7 @@ test("sponsor portal flow", async (t) => {
   assert.match(desk.text, /id="sponsor-kunal"[\s\S]*WeMakeDevs[\s\S]*@kunalstwt[\s\S]*5 Keychron keyboards[\s\S]*wemakedevs-wordmark-light\.svg[\s\S]*https:\/\/www\.wemakedevs\.org\//);
   assert.match(desk.text, /id="sponsor-mux"[\s\S]*Mux[\s\S]*@davekiss[\s\S]*Dave Kiss[\s\S]*Apple Mac mini \(M6\)<br>12-core M6 · 32GB RAM · 512GB SSD[\s\S]*mux-wordmark-white\.svg[\s\S]*https:\/\/mux\.com/);
   assert.match(desk.text, /id="sponsor-resend"[\s\S]*Resend[\s\S]*@_christinacodes[\s\S]*Confirmed Silver, \$500 cash[\s\S]*Christina[\s\S]*resend-wordmark-white\.svg[\s\S]*https:\/\/resend\.com/);
-  assert.match(desk.text, /id="sponsor-temporal"[\s\S]*Temporal[\s\S]*No block booked[\s\S]*\$1,500 cash[\s\S]*temporal-wordmark-light\.svg[\s\S]*https:\/\/temporal\.io/);
+  assert.match(desk.text, /id="sponsor-temporal"[\s\S]*Temporal[\s\S]*No block booked[\s\S]*\$500 cash[\s\S]*temporal-wordmark-light\.svg[\s\S]*https:\/\/temporal\.io/);
   assert.match(desk.text, /id="sponsor-infinite-red"[\s\S]*Infinite Red[\s\S]*\$350 donation[\s\S]*infinite-red\.svg[\s\S]*https:\/\/infinite\.red/);
   const codeFile = await client().fetch("/admin/api/sponsor-codes", { headers: { "x-admin-code": "admin-test-code" } });
   assert.equal(codeFile.status, 200);
