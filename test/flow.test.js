@@ -489,7 +489,7 @@ test("sponsor portal flow", async (t) => {
   assert.match(desk.text, /href="https:\/\/chrisstmass\.vercel\.app\/games\/feud"/);
   assert.match(desk.text, /href="https:\/\/chrisstmass\.vercel\.app\/games\/wheel"/);
   assert.match(desk.text, /href="https:\/\/chrisstmass\.vercel\.app\/games\/deal"/);
-  assert.match(desk.text, /href="https:\/\/chrisstmass\.vercel\.app\/games\/password"/);
+  assert.match(desk.text, /href="https:\/\/chrisstmass\.vercel\.app\/games\/sleigh"/);
   assert.match(desk.text, /href="https:\/\/chrisstmass\.vercel\.app\/hostjt"/);
   assert.doesNotMatch(desk.text, /\/react|\/vote/);
   assert.match(desk.text, /Brand-new 15-inch MacBook Air/);
