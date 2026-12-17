@@ -38,11 +38,12 @@ test("ticker, rules, entry, and draw stay inside the stream rules", async (t) =>
 
   const rules = await fetch(`${base}/rules`);
   const rulesText = await rules.text();
-  assert.match(rulesText, /Jason, confirm this before the stream/);
   assert.match(rulesText, /No purchase or donation is necessary/);
   assert.match(rulesText, /Legal residents of the United States/);
-  assert.match(rulesText, /minimum age still needs your sign-off/);
-  assert.match(rulesText, /72 hours/);
+  assert.match(rulesText, /18 or older/);
+  assert.match(rulesText, /all of the stream’s sponsors/);
+  assert.match(rulesText, /must be present to win/);
+  assert.doesNotMatch(rulesText, /confirm this before the stream/);
   assert.match(rulesText, /jason\.torres@jetbrains\.com/);
   assert.match(rulesText, /Brand-new 15-inch MacBook Air/);
   assert.match(rulesText, /<b>Apple Mac mini \(M6\)<\/b> from Mux<br><span class="note">12-core M6 · 32GB RAM · 512GB SSD<\/span>/);

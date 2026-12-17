@@ -1,7 +1,7 @@
 import { drawCredit } from "./brands.js";
 
 export const DRAW_VERSION = "draw-live-1";
-import { formToken, giveawayKind, giveawayPrizeLine } from "./picker.js";
+import { SPONSOR_CONSENT, WINNER_RELEASE, formToken, giveawayKind, giveawayPrizeLine } from "./picker.js";
 import { siteUrl } from "./campaign.js";
 
 function esc(value) {
@@ -140,7 +140,7 @@ export function renderPickerEnter({ giveaways, selected, message, error, secret,
   const entered = new Set(enteredIds.map(Number));
   const missing = error === "That drawing isn’t here.";
   const flash = missing ? "" : error ? `<p class="banner">${esc(error)}</p>` : message ? `<p class="banner">${esc(message)}</p>` : "";
-  const rules = `<p class="note">No purchase necessary. Open to US residents only. One win per person across the whole stream. You must be 18 or older.</p>`;
+  const rules = `<p class="note">You must be watching live to win. Winners have 5 minutes to reply in the stream chat. No purchase necessary. Open to US residents only. One win per person across the whole stream. You must be 18 or older.</p>`;
   const cards = (giveaways || []).map((giveaway) => {
     const token = formToken(secret, giveaway.id, openedAt);
     const prize = giveaway.prize ? `${giveaway.prize}${giveaway.sponsor ? ` · ${giveaway.sponsor}` : ""}` : "";
@@ -160,6 +160,8 @@ export function renderPickerEnter({ giveaways, selected, message, error, secret,
         <label>Email<input name="email" type="email" required maxlength="200" autocomplete="email"></label>
         <label class="prize"><input type="checkbox" name="us" value="yes" required><span>I live in the United States</span></label>
         <label class="prize"><input type="checkbox" name="adult" value="yes" required><span>I am 18 or older</span></label>
+        <label class="prize"><input type="checkbox" name="sponsors" value="yes" required><span>${esc(SPONSOR_CONSENT)}</span></label>
+        <label class="prize"><input type="checkbox" name="release" value="yes" required><span>${esc(WINNER_RELEASE)}</span></label>
         <label class="hp">Company<input name="company_site" tabindex="-1" autocomplete="off"></label>
         <button class="btn" type="submit">Enter</button>
       </form>`;
@@ -251,14 +253,15 @@ export function renderPickerEnter({ giveaways, selected, message, error, secret,
         email.maxLength = 200;
         email.autocomplete = "email";
         labeled("Email", email, "");
-        ["us", "adult"].forEach(function (field, index) {
+        const boxes = { us: "I live in the United States", adult: "I am 18 or older", sponsors: ${JSON.stringify(SPONSOR_CONSENT)}, release: ${JSON.stringify(WINNER_RELEASE)} };
+        Object.keys(boxes).forEach(function (field) {
           const box = document.createElement("input");
           box.type = "checkbox";
           box.name = field;
           box.value = "yes";
           box.required = true;
           const span = document.createElement("span");
-          span.textContent = index === 0 ? "I live in the United States" : "I am 18 or older";
+          span.textContent = boxes[field];
           const label = document.createElement("label");
           label.className = "prize";
           label.appendChild(box);

@@ -42,11 +42,11 @@ export const SEGMENTS = [
     host: "/games/deal",
   },
   {
-    id: "password",
-    name: "North Pole Password",
-    note: "One-word clues. Guess the holiday word.",
+    id: "sleigh",
+    name: "Sleigh What?",
+    note: "You write the jokes. The guest picks the winner.",
     start: 18 * 60,
-    host: "/games/password",
+    host: "/games/sleigh",
   },
   {
     id: "millionaire",

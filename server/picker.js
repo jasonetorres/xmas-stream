@@ -207,6 +207,18 @@ export async function ensureDummyColumn(db) {
   }
 }
 
+/** What each entrant agreed to, and when. The sponsor list only holds people who said yes. */
+export const SPONSOR_CONSENT = "The stream’s sponsors can have my name and email and contact me";
+export const WINNER_RELEASE = "If I win, you can share my name and that I won, and I’ll post about winning on social media";
+
+async function ensureConsentColumn(db) {
+  try {
+    await db.run("ALTER TABLE giveaway_entries ADD COLUMN consented_at TEXT NOT NULL DEFAULT ''");
+  } catch (err) {
+    if (!/duplicate column|already exists/i.test(String(err?.message || ""))) throw err;
+  }
+}
+
 async function ensureSponsorSlug(db) {
   try {
     await db.run("ALTER TABLE giveaways ADD COLUMN sponsor_slug TEXT NOT NULL DEFAULT ''");
@@ -321,6 +333,7 @@ export function giveawayPrizeLine(giveaway) {
 
 export async function seedGiveaways(db) {
   await ensureDummyColumn(db);
+  await ensureConsentColumn(db);
   await ensurePracticeColumns(db);
   await ensureSponsorSlug(db);
   await renameLegacyGiveaways(db);
@@ -588,6 +601,8 @@ export async function submitEntry(db, input, { secret, ip }) {
   const adult = input.adult === "yes" || input.adult === "on";
   if (!us) throw new AppError("Confirm that you live in the United States.");
   if (!adult) throw new AppError("Confirm that you are 18 or older.");
+  if (input.sponsors !== "yes") throw new AppError("Agree that the sponsors can contact you.");
+  if (input.release !== "yes") throw new AppError("Agree to the winner announcement and post.");
   const token = readFormToken(secret, input.form_token);
   const now = Date.now();
   if (!token || token.id !== Number(giveaway.id) || now - token.openedAt < MIN_FILL_MS || token.openedAt > now + 5000 || now - token.openedAt > TOKEN_TTL_MS) {
@@ -604,9 +619,9 @@ export async function submitEntry(db, input, { secret, ip }) {
   const flagged = Number(prior?.n || 0) + 1 > 3 ? 1 : 0;
   try {
     const row = await db.get(
-      `INSERT INTO giveaway_entries (giveaway_id, name, email, email_key, ip_hash, flagged, is_dummy, is_practice, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?) RETURNING id`,
-      [giveaway.id, name, email, key, hash, flagged, giveawayKind(giveaway) === "practice" ? 1 : 0, new Date().toISOString()]
+      `INSERT INTO giveaway_entries (giveaway_id, name, email, email_key, ip_hash, flagged, is_dummy, is_practice, created_at, consented_at)
+       VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?) RETURNING id`,
+      [giveaway.id, name, email, key, hash, flagged, giveawayKind(giveaway) === "practice" ? 1 : 0, new Date(now).toISOString(), new Date(now).toISOString()]
     );
     return { ok: true, silent: false, slug: giveaway.slug, entryId: Number(row.id), giveawayId: Number(giveaway.id) };
   } catch (err) {
@@ -753,14 +768,14 @@ export async function entrantRows(db, slug) {
   const order = "ORDER BY giveaway_entries.is_practice, giveaway_entries.id";
   if (!slug) {
     return db.all(
-      `SELECT giveaways.title AS giveaway, giveaway_entries.name, giveaway_entries.email, giveaway_entries.created_at, giveaway_entries.flagged, giveaway_entries.is_practice
+      `SELECT giveaways.title AS giveaway, giveaway_entries.name, giveaway_entries.email, giveaway_entries.created_at, giveaway_entries.flagged, giveaway_entries.is_practice, giveaway_entries.consented_at
        FROM giveaway_entries JOIN giveaways ON giveaways.id = giveaway_entries.giveaway_id
        WHERE giveaway_entries.is_dummy = 0
        ${order}`
     );
   }
   return db.all(
-    `SELECT giveaways.title AS giveaway, giveaway_entries.name, giveaway_entries.email, giveaway_entries.created_at, giveaway_entries.flagged, giveaway_entries.is_practice
+    `SELECT giveaways.title AS giveaway, giveaway_entries.name, giveaway_entries.email, giveaway_entries.created_at, giveaway_entries.flagged, giveaway_entries.is_practice, giveaway_entries.consented_at
      FROM giveaway_entries JOIN giveaways ON giveaways.id = giveaway_entries.giveaway_id
      WHERE giveaways.slug = ? ${dummy} ${order}`,
     [slug]
@@ -768,9 +783,9 @@ export async function entrantRows(db, slug) {
 }
 
 export function entriesCsv(rows) {
-  const lines = ["giveaway,name,email,entered_at,flagged,practice"];
+  const lines = ["giveaway,name,email,entered_at,flagged,practice,sponsor_contact_ok"];
   for (const row of rows) {
-    lines.push([row.giveaway, row.name, row.email, row.created_at, Number(row.flagged) ? "yes" : "no", Number(row.is_practice) ? "yes" : "no"].map(csvCell).join(","));
+    lines.push([row.giveaway, row.name, row.email, row.created_at, Number(row.flagged) ? "yes" : "no", Number(row.is_practice) ? "yes" : "no", row.consented_at ? "yes" : "no"].map(csvCell).join(","));
   }
   return `${lines.join("\r\n")}\r\n`;
 }

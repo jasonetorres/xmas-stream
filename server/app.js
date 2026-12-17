@@ -39,7 +39,7 @@ import { boundaryFrom, parseMultipart } from "./multipart.js";
 import { prizePlain } from "./brands.js";
 import { applyHome } from "./campaign.js";
 import { tiersHtml } from "./pitch.js";
-import { scheduleHtml, onAir } from "./schedule.js";
+import { GAME_NIGHT_URL, scheduleHtml, onAir } from "./schedule.js";
 import { tickerText } from "./ticker.js";
 import { liveFundraiser } from "./tiltify.js";
 import {
@@ -535,6 +535,11 @@ async function routeShow(req, res, url, db, config) {
     json(res, giveaway ? 200 : 404, { count: giveaway ? await entryCount(db, giveaway.id) : 0 });
     return true;
   }
+  const enterApi = url.pathname.match(/^\/api\/giveaways\/([a-z0-9-]+)\/enter$/);
+  if (enterApi && req.method === "POST") {
+    await postGameNightEntry(req, res, db, config, canonicalGiveawaySlug(enterApi[1]));
+    return true;
+  }
   if (url.pathname === "/api/giveaways/live" && req.method === "GET") {
     json(res, 200, await liveDrawPayload(db, config));
     return true;
@@ -677,6 +682,27 @@ async function postPickerEnter(req, res, db, config, slug) {
   } catch (err) {
     if (err instanceof AppError) return redirect(res, `/enter/${encodeURIComponent(fields.giveaway)}?error=` + encodeURIComponent(err.message));
     throw err;
+  }
+}
+
+/** The sign-up form on Game Night's /react page. Same checks as /enter, answered as JSON. */
+async function postGameNightEntry(req, res, db, config, slug) {
+  if (header(req, "origin") !== new URL(GAME_NIGHT_URL).origin) {
+    json(res, 403, { error: "That request came from somewhere else." });
+    return;
+  }
+  res.setHeader("Access-Control-Allow-Origin", new URL(GAME_NIGHT_URL).origin);
+  res.setHeader("Vary", "Origin");
+  const ip = header(req, "x-forwarded-for").split(",")[0].trim() || req.socket?.remoteAddress || "local";
+  try {
+    const fields = await readForm(req);
+    const giveaway = await giveawayBySlug(db, slug);
+    if (giveaway && await entryStillThere(db, giveaway.id, fields.device_entry)) throw new AppError("You’re already entered in this drawing.", 409);
+    const saved = await submitEntry(db, { ...fields, giveaway: slug }, { secret: config.sessionSecret, ip });
+    json(res, 200, { ok: true, entryId: saved.entryId || 0 });
+  } catch (err) {
+    if (!(err instanceof AppError)) throw err;
+    json(res, /already entered/.test(err.message) ? 409 : err.status || 400, { error: err.message });
   }
 }
 
