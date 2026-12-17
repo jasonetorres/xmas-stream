@@ -140,7 +140,7 @@ export function renderPickerEnter({ giveaways, selected, message, error, secret,
   const entered = new Set(enteredIds.map(Number));
   const missing = error === "That drawing isn’t here.";
   const flash = missing ? "" : error ? `<p class="banner">${esc(error)}</p>` : message ? `<p class="banner">${esc(message)}</p>` : "";
-  const rules = `<p class="note">No purchase necessary. Open to US residents only. One win per person across the whole stream. You must be 18 or older.</p>`;
+  const rules = `<p class="note">You must be watching live to win. Winners have 5 minutes to reply in the stream chat. No purchase necessary. Open to US residents only. One win per person across the whole stream. You must be 18 or older.</p>`;
   const cards = (giveaways || []).map((giveaway) => {
     const token = formToken(secret, giveaway.id, openedAt);
     const prize = giveaway.prize ? `${giveaway.prize}${giveaway.sponsor ? ` · ${giveaway.sponsor}` : ""}` : "";

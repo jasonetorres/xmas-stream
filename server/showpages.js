@@ -119,9 +119,9 @@ export function renderRules({ prizes = [] } = {}) {
     <p>You can enter any of the prize drawings, or all of them. Once you win one prize, you are removed from every remaining drawing. One win per person.</p>
     <h2>How winners are picked</h2>
     <p>Winners are picked at random and drawn live on the stream.</p>
-    <h2>How to claim</h2>
-    <p>Winners are contacted at the email they entered.</p>
-    <p class="banner"><b>Jason, confirm this before the stream.</b> Placeholder, not a rule yet: the winner must respond within 72 hours. If there is no response, a new winner is drawn.</p>
+    <h2>You must be present to win</h2>
+    <p>You have to be watching the live stream when your name is drawn. Reply in the stream chat within 5 minutes of the draw to claim the prize. If you don’t, you lose that prize and a new winner is drawn.</p>
+    <p>After you claim it, you are contacted at the email you entered to arrange the prize.</p>
     <h2>If you win</h2>
     <p>You agree that Jason and the sponsors can share your name, the prize you won, and your post about it, on the stream and on social media, without paying you for it.</p>
     <p>You also agree to post on social media that you won. Say in the post that you won the prize in this giveaway.</p>
