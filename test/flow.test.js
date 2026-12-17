@@ -336,12 +336,12 @@ test("sponsor portal flow", async (t) => {
   assert.match(home.text, /Holiday Family Feud/);
   assert.match(home.text, /Wheel of Winter/);
   assert.match(home.text, /Deal or No Sleigh/);
-  assert.match(home.text, /North Pole Password/);
+  assert.match(home.text, /Sleigh What\?/);
   assert.match(home.text, /Christmas Millionaire/);
   assert.match(home.text, /Level Up Financial Planning/);
   assert.match(home.text, /href="https:\/\/findsanta\.vercel\.app"/);
   assert.doesNotMatch(home.text, /chrisstmass\.vercel\.app|christmasmillionaire\.vercel\.app|\/react|\/hostjt|\/games\/|class="watch"|Coming soon|ET ET/);
-  assert.match(home.text, /The Price Is Merry[\s\S]*Holiday Family Feud[\s\S]*Wheel of Winter[\s\S]*Deal or No Sleigh[\s\S]*North Pole Password[\s\S]*Christmas Millionaire/);
+  assert.match(home.text, /The Price Is Merry[\s\S]*Holiday Family Feud[\s\S]*Wheel of Winter[\s\S]*Deal or No Sleigh[\s\S]*Sleigh What\?[\s\S]*Christmas Millionaire/);
   assert.match(home.text, /https:\/\/x\.com\/TasonJorres/);
   assert.match(home.text, /https:\/\/www\.linkedin\.com\/in\/thejasontorres/);
   assert.match(home.text, /href="\/sponsor">Sponsor the stream/);
