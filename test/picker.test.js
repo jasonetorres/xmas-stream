@@ -55,7 +55,7 @@ test("giveaway name picker guardrails, draw, and scripted rounds", async (t) => 
   const closed = await fetch(`${base}/enter/mux-mac-mini`, {
     method: "POST",
     headers: origin,
-    body: "giveaway=mux-mac-mini&name=Ada Lovelace&email=ada@example.com&us=yes&adult=yes&form_token=bad",
+    body: "giveaway=mux-mac-mini&name=Ada Lovelace&email=ada@example.com&us=yes&adult=yes&sponsors=yes&release=yes&form_token=bad",
     redirect: "manual",
   });
   assert.equal(closed.status, 303);
@@ -64,7 +64,7 @@ test("giveaway name picker guardrails, draw, and scripted rounds", async (t) => 
   const scripted = await fetch(`${base}/enter/drawing-2`, {
     method: "POST",
     headers: origin,
-    body: "giveaway=drawing-2&name=Ada Lovelace&email=ada@example.com&us=yes&adult=yes&form_token=bad",
+    body: "giveaway=drawing-2&name=Ada Lovelace&email=ada@example.com&us=yes&adult=yes&sponsors=yes&release=yes&form_token=bad",
     redirect: "manual",
   });
   assert.match(decodeURIComponent(scripted.headers.get("location")), /isn’t open/);
@@ -108,7 +108,7 @@ test("giveaway name picker guardrails, draw, and scripted rounds", async (t) => 
   const tooFast = await fetch(`${base}/enter/curl-cup`, {
     method: "POST",
     headers: origin,
-    body: `giveaway=curl-cup&name=Ada Lovelace&email=ada@example.com&us=yes&adult=yes&form_token=${encodeURIComponent(token)}`,
+    body: `giveaway=curl-cup&name=Ada Lovelace&email=ada@example.com&us=yes&adult=yes&sponsors=yes&release=yes&form_token=${encodeURIComponent(token)}`,
     redirect: "manual",
   });
   assert.match(decodeURIComponent(tooFast.headers.get("location")), /too fast|expired/i);
@@ -120,20 +120,20 @@ test("giveaway name picker guardrails, draw, and scripted rounds", async (t) => 
     body,
     redirect: "manual",
   });
-  const ok = await post(`giveaway=curl-cup&name=Ada Lovelace&email=Ada%40Example.com&us=yes&adult=yes&form_token=${encodeURIComponent(token)}`);
+  const ok = await post(`giveaway=curl-cup&name=Ada Lovelace&email=Ada%40Example.com&us=yes&adult=yes&sponsors=yes&release=yes&form_token=${encodeURIComponent(token)}`);
   assert.match(ok.headers.get("location"), /saved=1/);
-  const dup = await post(`giveaway=curl-cup&name=Ada Lovelace&email=ada%2Btag@example.com&us=yes&adult=yes&form_token=${encodeURIComponent(token)}`);
+  const dup = await post(`giveaway=curl-cup&name=Ada Lovelace&email=ada%2Btag@example.com&us=yes&adult=yes&sponsors=yes&release=yes&form_token=${encodeURIComponent(token)}`);
   assert.match(decodeURIComponent(dup.headers.get("location")), /already entered/i);
   assert.equal(Number((await app.db.get("SELECT COUNT(*) AS n FROM giveaway_entries WHERE giveaway_id = ?", [cup.id])).n), 1);
 
-  const honey = await post(`giveaway=curl-cup&name=Bot Person&email=bot@example.com&us=yes&adult=yes&company_site=spam&form_token=${encodeURIComponent(token)}`);
+  const honey = await post(`giveaway=curl-cup&name=Bot Person&email=bot@example.com&us=yes&adult=yes&sponsors=yes&release=yes&company_site=spam&form_token=${encodeURIComponent(token)}`);
   assert.match(honey.headers.get("location"), /saved=1/);
   assert.equal(Number((await app.db.get("SELECT COUNT(*) AS n FROM giveaway_entries WHERE email = ?", ["bot@example.com"])).n), 0);
 
-  const trash = await post(`giveaway=curl-cup&name=Temp User&email=temp@mailinator.com&us=yes&adult=yes&form_token=${encodeURIComponent(token)}`);
+  const trash = await post(`giveaway=curl-cup&name=Temp User&email=temp@mailinator.com&us=yes&adult=yes&sponsors=yes&release=yes&form_token=${encodeURIComponent(token)}`);
   assert.match(decodeURIComponent(trash.headers.get("location")), /regular email/i);
 
-  const swear = await post(`giveaway=curl-cup&name=Oh Shit&email=swear@example.com&us=yes&adult=yes&form_token=${encodeURIComponent(token)}`);
+  const swear = await post(`giveaway=curl-cup&name=Oh Shit&email=swear@example.com&us=yes&adult=yes&sponsors=yes&release=yes&form_token=${encodeURIComponent(token)}`);
   assert.match(decodeURIComponent(swear.headers.get("location")), /on stream/i);
 
   await fetch(`${base}/admin/giveaways/close`, {
@@ -142,7 +142,7 @@ test("giveaway name picker guardrails, draw, and scripted rounds", async (t) => 
     body: `id=${cup.id}`,
     redirect: "manual",
   });
-  const shut = await post(`giveaway=curl-cup&name=Bea Hopper&email=bea@example.com&us=yes&adult=yes&form_token=${encodeURIComponent(token)}`, "203.0.113.12");
+  const shut = await post(`giveaway=curl-cup&name=Bea Hopper&email=bea@example.com&us=yes&adult=yes&sponsors=yes&release=yes&form_token=${encodeURIComponent(token)}`, "203.0.113.12");
   assert.match(decodeURIComponent(shut.headers.get("location")), /isn’t open/);
   await fetch(`${base}/admin/giveaways/open`, {
     method: "POST",
@@ -151,7 +151,7 @@ test("giveaway name picker guardrails, draw, and scripted rounds", async (t) => 
     redirect: "manual",
   });
 
-  const second = await post(`giveaway=curl-cup&name=Grace Hopper&email=grace@example.com&us=yes&adult=yes&form_token=${encodeURIComponent(token)}`, "203.0.113.11");
+  const second = await post(`giveaway=curl-cup&name=Grace Hopper&email=grace@example.com&us=yes&adult=yes&sponsors=yes&release=yes&form_token=${encodeURIComponent(token)}`, "203.0.113.11");
   assert.match(second.headers.get("location"), /saved=1/);
 
   const gmail = await app.db.get("SELECT id FROM giveaways WHERE slug = ?", ["mux-mac-mini"]);
@@ -167,14 +167,14 @@ test("giveaway name picker guardrails, draw, and scripted rounds", async (t) => 
   const dotted = await fetch(`${base}/enter/mux-mac-mini`, {
     method: "POST",
     headers: { ...origin, "x-forwarded-for": "203.0.113.20" },
-    body: `giveaway=mux-mac-mini&name=Jane Doe&email=jane.doe%2Bstream@gmail.com&us=yes&adult=yes&form_token=${encodeURIComponent(muxToken)}`,
+    body: `giveaway=mux-mac-mini&name=Jane Doe&email=jane.doe%2Bstream@gmail.com&us=yes&adult=yes&sponsors=yes&release=yes&form_token=${encodeURIComponent(muxToken)}`,
     redirect: "manual",
   });
   assert.match(dotted.headers.get("location"), /saved=1/);
   const dottedAgain = await fetch(`${base}/enter/mux-mac-mini`, {
     method: "POST",
     headers: { ...origin, "x-forwarded-for": "203.0.113.21" },
-    body: `giveaway=mux-mac-mini&name=Jane Doe&email=janedoe@gmail.com&us=yes&adult=yes&form_token=${encodeURIComponent(muxToken)}`,
+    body: `giveaway=mux-mac-mini&name=Jane Doe&email=janedoe@gmail.com&us=yes&adult=yes&sponsors=yes&release=yes&form_token=${encodeURIComponent(muxToken)}`,
     redirect: "manual",
   });
   assert.match(decodeURIComponent(dottedAgain.headers.get("location")), /already entered/i);
@@ -190,7 +190,7 @@ test("giveaway name picker guardrails, draw, and scripted rounds", async (t) => 
   const jane = await fetch(`${base}/enter/curl-cup`, {
     method: "POST",
     headers: { ...origin, "x-forwarded-for": "203.0.113.30" },
-    body: `giveaway=curl-cup&name=Jane Doe&email=janedoe@gmail.com&us=yes&adult=yes&form_token=${encodeURIComponent(token)}`,
+    body: `giveaway=curl-cup&name=Jane Doe&email=janedoe@gmail.com&us=yes&adult=yes&sponsors=yes&release=yes&form_token=${encodeURIComponent(token)}`,
     redirect: "manual",
   });
   assert.match(jane.headers.get("location"), /saved=1/);
@@ -321,7 +321,7 @@ test("dummy entries fill the roulette and do not count as wins", async (t) => {
   await fetch(`${base}/enter/mux-mac-mini`, {
     method: "POST",
     headers: { ...origin, "x-forwarded-for": "203.0.113.77" },
-    body: `giveaway=mux-mac-mini&name=Grace Hopper&email=grace@example.com&us=yes&adult=yes&form_token=${encodeURIComponent(token)}`,
+    body: `giveaway=mux-mac-mini&name=Grace Hopper&email=grace@example.com&us=yes&adult=yes&sponsors=yes&release=yes&form_token=${encodeURIComponent(token)}`,
     redirect: "manual",
   });
   const planted = await app.db.get("SELECT id FROM giveaway_entries WHERE giveaway_id = ? AND is_dummy = 1 ORDER BY id LIMIT 1", [special.id]);
@@ -370,7 +370,7 @@ test("practice round takes live entries and still allows the test spin", async (
   const joined = await fetch(`${base}/enter/drawing-1`, {
     method: "POST",
     headers: { ...origin, "x-forwarded-for": "203.0.113.90" },
-    body: `giveaway=drawing-1&name=Ada Lovelace&email=ada-practice@example.com&us=yes&adult=yes&form_token=${encodeURIComponent(token)}`,
+    body: `giveaway=drawing-1&name=Ada Lovelace&email=ada-practice@example.com&us=yes&adult=yes&sponsors=yes&release=yes&form_token=${encodeURIComponent(token)}`,
     redirect: "manual",
   });
   assert.match(joined.headers.get("location"), /saved=1/);
@@ -404,7 +404,7 @@ test("practice round takes live entries and still allows the test spin", async (
   const blocked = await fetch(`${base}/draw/mux-mac-mini/land`, { method: "POST", headers: { ...origin, cookie }, body: "name=Grace+Hopper" });
   assert.equal(blocked.status, 400);
   const csv = await (await fetch(`${base}/admin/giveaways.csv`, { headers: { cookie } })).text();
-  assert.match(csv, /practice\r\n/);
+  assert.match(csv, /practice,sponsor_contact_ok\r\n/);
   const lines = csv.trim().split("\r\n");
   assert.equal(lines.at(-1).includes("ada-practice@example.com"), true);
   assert.match(lines.at(-1), /,yes$/);
@@ -674,7 +674,7 @@ test("the entry cookie shows a confirmation and blocks another post", async (t) 
   const joined = await fetch(`${base}/enter/drawing-1`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded", origin: base, cookie: cookie() },
-    body: `giveaway=drawing-1&name=Sam Rivera&email=sam-device@example.com&us=yes&adult=yes&form_token=${encodeURIComponent(token)}`,
+    body: `giveaway=drawing-1&name=Sam Rivera&email=sam-device@example.com&us=yes&adult=yes&sponsors=yes&release=yes&form_token=${encodeURIComponent(token)}`,
     redirect: "manual",
   });
   take(joined);
@@ -693,7 +693,7 @@ test("the entry cookie shows a confirmation and blocks another post", async (t) 
   const blocked = await fetch(`${base}/enter/drawing-1`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded", origin: base, cookie: cookie() },
-    body: "giveaway=drawing-1&name=Other Person&email=other-device@example.com&us=yes&adult=yes&form_token=bad",
+    body: "giveaway=drawing-1&name=Other Person&email=other-device@example.com&us=yes&adult=yes&sponsors=yes&release=yes&form_token=bad",
     redirect: "manual",
   });
   assert.match(decodeURIComponent(blocked.headers.get("location")), /already entered/i);

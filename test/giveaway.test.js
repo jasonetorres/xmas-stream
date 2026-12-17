@@ -41,7 +41,8 @@ test("ticker, rules, entry, and draw stay inside the stream rules", async (t) =>
   assert.match(rulesText, /Jason, confirm this before the stream/);
   assert.match(rulesText, /No purchase or donation is necessary/);
   assert.match(rulesText, /Legal residents of the United States/);
-  assert.match(rulesText, /minimum age still needs your sign-off/);
+  assert.match(rulesText, /18 or older/);
+  assert.match(rulesText, /all of the stream’s sponsors/);
   assert.match(rulesText, /72 hours/);
   assert.match(rulesText, /jason\.torres@jetbrains\.com/);
   assert.match(rulesText, /Brand-new 15-inch MacBook Air/);

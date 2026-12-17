@@ -108,8 +108,7 @@ export function renderRules({ prizes = [] } = {}) {
   const body = `<div class="wrap"><h1>Official rules</h1>
     <p>These are the rules for the giveaway on Jason Torres’s Birthday + Christmas Stream. The stream benefits <a href="https://www.freecodecamp.org">freeCodeCamp</a>.</p>
     <h2>Who can enter</h2>
-    <p>Legal residents of the United States.</p>
-    <p class="banner"><b>Jason, confirm this before the stream.</b> Placeholder, not a rule yet: the minimum age still needs your sign-off. Do not treat this sentence as an age limit.</p>
+    <p>Legal residents of the United States who are 18 or older.</p>
     <h2>When</h2>
     <p>Entries are open now. Each drawing closes when that prize is drawn live on Friday, December 18, 2026, from 2:00 to 8:00 PM ET.</p>
     <h2>No purchase necessary</h2>
@@ -123,12 +122,15 @@ export function renderRules({ prizes = [] } = {}) {
     <h2>How to claim</h2>
     <p>Winners are contacted at the email they entered.</p>
     <p class="banner"><b>Jason, confirm this before the stream.</b> Placeholder, not a rule yet: the winner must respond within 72 hours. If there is no response, a new winner is drawn.</p>
+    <h2>If you win</h2>
+    <p>You agree that Jason and the sponsors can share your name, the prize you won, and your post about it, on the stream and on social media, without paying you for it.</p>
+    <p>You also agree to post on social media that you won. Say in the post that you won the prize in this giveaway.</p>
     <h2>Prizes</h2>
     ${list}
     <h2>Who sends the prize</h2>
     <p>Sponsors provide the prizes and ship them. A prize can’t be transferred. There is no cash alternative.</p>
     <h2>Privacy</h2>
-    <p>The email is used only to contact winners, and to share with a prize’s sponsor only if the entrant opted in.</p>
+    <p>To enter, you agree that your name and email go to all of the stream’s sponsors, and that they can contact you. Your email is also used to contact you if you win.</p>
     <h2>Platforms</h2>
     <p>This giveaway is not affiliated with or endorsed by any platform, including X, YouTube, Twitch, or LinkedIn.</p>
     <h2>Contact</h2>
