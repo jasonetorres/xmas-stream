@@ -44,3 +44,32 @@ test("Game Night can post a sign-up for an open drawing", async (t) => {
   assert.equal(rows.length, 1);
   assert.ok(rows[0].consented_at);
 });
+
+test("A scripted drawing only takes entries through its private link", async (t) => {
+  resetPickerLimits();
+  const app = await createApp({ SESSION_SECRET: "test-secret-test-secret", ADMIN_CODE: "admin-test-code", SPONSOR_CODE: "sponsor-test-code", SQLITE_PATH: ":memory:" });
+  const server = http.createServer((req, res) => app.handle(req, res));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  t.after(async () => { server.close(); await app.close(); });
+  const { drawPicker, privateEntryKey, updateGiveaway } = await import("../server/picker.js");
+  const giveaway = await giveawayBySlug(app.db, "laravel-macbook");
+  await updateGiveaway(app.db, { id: giveaway.id, title: giveaway.title, sponsor: giveaway.sponsor, prize: giveaway.prize, winners_count: 1, kind: "scripted", preset_name: "Roxy" });
+  await setGiveawayStatus(app.db, giveaway.id, "open");
+  const key = privateEntryKey("test-secret-test-secret", giveaway);
+
+  assert.doesNotMatch(await (await fetch(`${base}/enter/laravel-macbook`)).text(), /name="email"/);
+  assert.doesNotMatch(await (await fetch(`${base}/enter/laravel-macbook?k=wrong`)).text(), /name="email"/);
+  const page = await (await fetch(`${base}/enter/laravel-macbook?k=${key}`)).text();
+  assert.match(page, /name="private_key"/);
+  const token = page.match(/name="form_token" value="([^"]+)"/)[1];
+  await new Promise((resolve) => setTimeout(resolve, MIN_FILL_MS + 200));
+  const form = (extra) => fetch(`${base}/enter/laravel-macbook`, { method: "POST", redirect: "manual", headers: { origin: base, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ giveaway: "laravel-macbook", form_token: token, name: "Grace Hopper", email: "grace@example.com", us: "yes", adult: "yes", sponsors: "yes", release: "yes", ...extra }) });
+  assert.match((await form({})).headers.get("location"), /error=/);
+  assert.match((await form({ private_key: key })).headers.get("location"), /saved=1/);
+  assert.equal((await listEntries(app.db, giveaway.id)).length, 1);
+
+  const draw = await drawPicker(app.db, "laravel-macbook");
+  assert.equal(draw.winner, "Roxy");
+  assert.ok(draw.decoys.some((name) => /Grace/.test(name)));
+});
