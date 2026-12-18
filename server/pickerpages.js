@@ -898,6 +898,7 @@ export function renderGiveawayDetail({ giveaway, entries, sponsors = [], flash, 
         <button class="btn" type="submit">Seed dummy entries</button>
       </form>
       <form method="post" action="/admin/giveaways/clear-dummies"><input type="hidden" name="id" value="${giveaway.id}"><button class="btn ghost" type="submit">Clear dummy entries</button></form>
+      <form method="post" action="/admin/giveaways/clear-entries" onsubmit="return confirm('Delete every entry and winner in this drawing? This cannot be undone.')"><input type="hidden" name="id" value="${giveaway.id}"><input type="hidden" name="confirm" value="yes"><button class="btn ghost" type="submit">Clear all entries</button></form>
       <p class="row"><a class="btn ghost" href="/admin/giveaways/${esc(giveaway.slug)}.csv">CSV</a> <a class="btn ghost" href="/admin/giveaways.csv">All emails CSV</a></p>
       <h3>Entries</h3>
       ${rows ? `<table><thead><tr><th>Name</th><th>Email</th><th>Entered</th><th></th><th></th></tr></thead><tbody>${rows}</tbody></table>` : `<p class="note">No entries yet.</p>`}

@@ -44,3 +44,17 @@ test("Game Night can post a sign-up for an open drawing", async (t) => {
   assert.equal(rows.length, 1);
   assert.ok(rows[0].consented_at);
 });
+
+test("Clear all entries empties a drawing", async (t) => {
+  resetPickerLimits();
+  const app = await createApp({ SESSION_SECRET: "test-secret-test-secret", ADMIN_CODE: "admin-test-code", SPONSOR_CODE: "sponsor-test-code", SQLITE_PATH: ":memory:" });
+  t.after(async () => { await app.close(); });
+  const { clearAllEntries, drawPicker, seedDummyEntries } = await import("../server/picker.js");
+  const giveaway = await giveawayBySlug(app.db, "tighten-switch");
+  await setGiveawayStatus(app.db, giveaway.id, "open");
+  await seedDummyEntries(app.db, giveaway.id, 5);
+  await drawPicker(app.db, "tighten-switch");
+  await clearAllEntries(app.db, giveaway.id);
+  assert.equal((await listEntries(app.db, giveaway.id)).length, 0);
+  assert.equal((await giveawayBySlug(app.db, "tighten-switch")).status, "draft");
+});
