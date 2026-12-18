@@ -135,7 +135,7 @@ function when(iso) {
   }).format(date);
 }
 
-export function renderPickerEnter({ giveaways, selected, message, error, secret, enteredIds = [], remembered = {}, justSaved = "" }) {
+export function renderPickerEnter({ giveaways, selected, message, error, secret, enteredIds = [], remembered = {}, justSaved = "", privateKey = "" }) {
   const openedAt = Date.now();
   const entered = new Set(enteredIds.map(Number));
   const missing = error === "That drawing isn’t here.";
@@ -155,6 +155,7 @@ export function renderPickerEnter({ giveaways, selected, message, error, secret,
     const form = `<form method="post" action="/enter/${esc(giveaway.slug)}">
         <input type="hidden" name="giveaway" value="${esc(giveaway.slug)}">
         <input type="hidden" name="form_token" value="${esc(token)}">
+        ${privateKey ? `<input type="hidden" name="private_key" value="${esc(privateKey)}">` : ""}
         <input type="hidden" name="device_entry" data-device-entry="${giveaway.id}" value="">
         <label>Name<input name="name" required maxlength="60" autocomplete="name"></label>
         <label>Email<input name="email" type="email" required maxlength="200" autocomplete="email"></label>
@@ -826,7 +827,7 @@ export function renderGiveawayAdmin({ giveaways, sponsors = [], flash }) {
   return page("Giveaways", body);
 }
 
-export function renderGiveawayDetail({ giveaway, entries, sponsors = [], flash, qr, entryUrl }) {
+export function renderGiveawayDetail({ giveaway, entries, sponsors = [], flash, qr, entryUrl, privateLink = "" }) {
   const shortUrl = entryUrl.replace(/^https?:\/\//, "");
   const rows = (entries || []).map((entry) => `<tr><td>${esc(entry.name)}</td><td>${esc(entry.email)}</td><td>${esc(when(entry.created_at))}</td><td>${Number(entry.is_dummy) ? `<span class="flag">Dummy</span>` : ""}${Number(entry.flagged) ? `<span class="flag">Flagged</span>` : ""}</td><td><form method="post" action="/admin/giveaways/remove-entry"><input type="hidden" name="id" value="${entry.id}"><button class="btn ghost" type="submit">Remove</button></form></td></tr>`).join("");
   const link = qr
@@ -864,6 +865,7 @@ export function renderGiveawayDetail({ giveaway, entries, sponsors = [], flash, 
       <h2>4. Draw a winner</h2>
       <p class="note">Open the draw screen, then draw the winner when the room is ready.</p>
       ${giveawayKind(giveaway) === "normal" && String(giveaway.preset_name || "").trim() ? `<p class="banner">Preset winners only work on Practice or Scripted drawings.</p>` : ""}
+      ${giveawayKind(giveaway) === "scripted" && privateLink ? `<p class="banner">Private entry link. Only people with it can enter, and it never shows on the public entry page or the stream QR: <a href="${esc(privateLink)}">${esc(privateLink)}</a></p>` : ""}
       <form method="post" action="/admin/giveaways/save">
         <input type="hidden" name="id" value="${giveaway.id}">
         <input type="hidden" name="note" value="preset">

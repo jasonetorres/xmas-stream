@@ -42,7 +42,7 @@ import { tiersHtml } from "./pitch.js";
 import { GAME_NIGHT_URL, scheduleHtml, onAir } from "./schedule.js";
 import { tickerText } from "./ticker.js";
 import { liveFundraiser } from "./tiltify.js";
-import { scriptedReel,
+import { privateKeyMatches, privateEntryKey, scriptedReel,
   clearDummyEntries,
   createGiveaway,
   deleteGiveaway,
@@ -400,13 +400,15 @@ async function routeShow(req, res, url, db, config) {
     const selected = enterOne ? canonicalGiveawaySlug(enterOne[1]) : "";
     let error = url.searchParams.get("error") || "";
     let visible;
+    let privateKey = "";
     if (selected) {
       const giveaway = await giveawayBySlug(db, selected);
       if (!giveaway) {
         visible = [];
         if (!error) error = "That drawing isn’t here.";
       } else {
-        visible = acceptsPublicEntries(giveaway) ? [giveaway] : [];
+        privateKey = giveawayKind(giveaway) === "scripted" && giveaway.status === "open" && privateKeyMatches(config.sessionSecret, giveaway, url.searchParams.get("k")) ? url.searchParams.get("k") : "";
+        visible = acceptsPublicEntries(giveaway) || privateKey ? [giveaway] : [];
       }
     } else {
       visible = await openGiveaways(db);
@@ -421,6 +423,7 @@ async function routeShow(req, res, url, db, config) {
       enteredIds: Object.keys(remembered).map(Number),
       remembered,
       justSaved: url.searchParams.get("saved") ? selected : "",
+      privateKey,
     }));
     return true;
   }
@@ -664,6 +667,7 @@ async function postPickerEnter(req, res, db, config, slug) {
   assertSameOrigin(req);
   const ip = header(req, "x-forwarded-for").split(",")[0].trim() || req.socket?.remoteAddress || "local";
   const fields = await readForm(req);
+  const keep = fields.private_key ? "k=" + encodeURIComponent(fields.private_key) + "&" : "";
   if (!fields.giveaway && slug) fields.giveaway = slug;
   if (!fields.giveaway) return postEnter(req, res, db, config, fields, ip);
   try {
@@ -671,16 +675,16 @@ async function postPickerEnter(req, res, db, config, slug) {
     const remembered = await liveDeviceEntries(db, config.sessionSecret, readCookie(req, "giveaway_device"));
     const hinted = remembered[String(giveaway?.id)] || fields.device_entry;
     if (giveaway && await entryStillThere(db, giveaway.id, hinted)) {
-      return redirect(res, `/enter/${encodeURIComponent(fields.giveaway)}?error=` + encodeURIComponent("You’re already entered in this drawing."));
+      return redirect(res, `/enter/${encodeURIComponent(fields.giveaway)}?${keep}error=` + encodeURIComponent("You’re already entered in this drawing."));
     }
     const saved = await submitEntry(db, fields, { secret: config.sessionSecret, ip });
     if (!saved.silent && saved.entryId) {
       const next = { ...remembered, [saved.giveawayId]: saved.entryId };
       res.setHeader("Set-Cookie", deviceCookie(signDeviceEntries(config.sessionSecret, next), { secure: isHttps(req) }));
     }
-    return redirect(res, `/enter/${saved.slug || fields.giveaway}?saved=1`);
+    return redirect(res, `/enter/${saved.slug || fields.giveaway}?${keep}saved=1`);
   } catch (err) {
-    if (err instanceof AppError) return redirect(res, `/enter/${encodeURIComponent(fields.giveaway)}?error=` + encodeURIComponent(err.message));
+    if (err instanceof AppError) return redirect(res, `/enter/${encodeURIComponent(fields.giveaway)}?${keep}error=` + encodeURIComponent(err.message));
     throw err;
   }
 }
@@ -914,6 +918,7 @@ async function renderGiveawayDetailPage(res, db, config, slug, url) {
     flash: adminFlash(url),
     qr,
     entryUrl,
+    privateLink: giveawayKind(giveaway) === "scripted" ? `${entryUrl}?k=${privateEntryKey(config.sessionSecret, giveaway)}` : "",
   }));
 }
 

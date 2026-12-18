@@ -260,6 +260,17 @@ export function giveawayKind(row) {
   return Number(row?.scripted) ? "scripted" : "normal";
 }
 
+/** The link a scripted drawing hands out. Only people with it can enter. */
+export function privateEntryKey(secret, giveaway) {
+  return crypto.createHmac("sha256", secret).update("private-entry:" + giveaway.slug).digest("base64url").slice(0, 18);
+}
+
+export function privateKeyMatches(secret, giveaway, key) {
+  const want = Buffer.from(privateEntryKey(secret, giveaway));
+  const got = Buffer.from(String(key || ""));
+  return got.length === want.length && crypto.timingSafeEqual(got, want);
+}
+
 /** Public entry follows the type admin shows, not the legacy scripted flag. */
 export function acceptsPublicEntries(giveaway) {
   return Boolean(giveaway) && giveaway.status === "open" && giveawayKind(giveaway) !== "scripted";
@@ -587,7 +598,8 @@ export async function submitEntry(db, input, { secret, ip }) {
   if (!rateOk(ip || "local")) throw new AppError("Too many tries. Wait a few minutes.");
   const slug = cleanLine(input.giveaway, 60);
   const giveaway = await giveawayBySlug(db, slug);
-  if (!giveaway || giveaway.status !== "open" || giveawayKind(giveaway) === "scripted") {
+  const invited = giveaway && giveawayKind(giveaway) === "scripted" && privateKeyMatches(secret, giveaway, input.private_key);
+  if (!giveaway || giveaway.status !== "open" || (giveawayKind(giveaway) === "scripted" && !invited)) {
     throw new AppError("That drawing isn’t open.");
   }
   const name = cleanLine(input.name, 60);
@@ -705,7 +717,7 @@ export async function drawPicker(db, slug, { redraw = false } = {}) {
 
 export async function scriptedReel(db, giveaway, winner) {
   const dummies = await db.all(
-    "SELECT name FROM giveaway_entries WHERE giveaway_id = ? AND is_dummy = 1 ORDER BY id",
+    "SELECT name FROM giveaway_entries WHERE giveaway_id = ? ORDER BY is_dummy, id",
     [giveaway.id]
   );
   const dummyNames = dummies.map((row) => onScreen(row.name)).filter((name) => name && name !== winner);
