@@ -42,7 +42,7 @@ import { tiersHtml } from "./pitch.js";
 import { GAME_NIGHT_URL, scheduleHtml, onAir } from "./schedule.js";
 import { tickerText } from "./ticker.js";
 import { liveFundraiser } from "./tiltify.js";
-import {
+import { scriptedReel,
   clearDummyEntries,
   createGiveaway,
   deleteGiveaway,
@@ -748,6 +748,8 @@ async function liveDrawPayload(db, config) {
     entryHost,
     entryPath,
     qr: scripted ? "" : await qrData(entryUrl),
+    // Game Night spins these names before landing on the preset winner.
+    decoys: scripted ? await scriptedReel(db, giveaway, String(giveaway.preset_name || "").trim()) : [],
     sponsorCredit: credit
       ? { name: credit.name, logo: credit.logo, href: credit.href || "", ink: Boolean(credit.ink) }
       : null,

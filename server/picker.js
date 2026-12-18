@@ -703,7 +703,7 @@ export async function drawPicker(db, slug, { redraw = false } = {}) {
   return { giveaway, winner: shown, decoys: others.slice(0, 24), place: taken + 1, total: Number(giveaway.winners_count) || 1 };
 }
 
-async function scriptedReel(db, giveaway, winner) {
+export async function scriptedReel(db, giveaway, winner) {
   const dummies = await db.all(
     "SELECT name FROM giveaway_entries WHERE giveaway_id = ? AND is_dummy = 1 ORDER BY id",
     [giveaway.id]
