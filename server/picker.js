@@ -754,6 +754,17 @@ export async function clearDummyEntries(db, id) {
   await db.run("DELETE FROM giveaway_entries WHERE giveaway_id = ? AND is_dummy = 1", [id]);
 }
 
+/** Wipes a drawing back to empty: every entry and winner, real or dummy. */
+export async function clearAllEntries(db, id) {
+  const row = await db.get("SELECT id, status FROM giveaways WHERE id = ?", [id]);
+  if (!row) throw new AppError("That giveaway is gone.");
+  await db.run("DELETE FROM giveaway_winners WHERE giveaway_id = ?", [id]);
+  await db.run("DELETE FROM giveaway_entries WHERE giveaway_id = ?", [id]);
+  if (row.status === "drawn") {
+    await db.run("UPDATE giveaways SET status = 'draft', updated_at = ? WHERE id = ?", [new Date().toISOString(), id]);
+  }
+}
+
 export async function resetDraw(db, id) {
   const row = await db.get("SELECT id, status FROM giveaways WHERE id = ?", [id]);
   if (!row) throw new AppError("That giveaway is gone.");

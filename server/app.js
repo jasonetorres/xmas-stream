@@ -42,7 +42,7 @@ import { tiersHtml } from "./pitch.js";
 import { GAME_NIGHT_URL, scheduleHtml, onAir } from "./schedule.js";
 import { tickerText } from "./ticker.js";
 import { liveFundraiser } from "./tiltify.js";
-import {
+import { clearAllEntries,
   clearDummyEntries,
   createGiveaway,
   deleteGiveaway,
@@ -844,6 +844,10 @@ async function routePickerAdmin(req, res, url, db, config, session) {
       } else if (url.pathname === "/admin/giveaways/clear-dummies") {
         await clearDummyEntries(db, returnId);
         note = "cleared";
+      } else if (url.pathname === "/admin/giveaways/clear-entries") {
+        if (fields.confirm !== "yes") throw new AppError("Confirm clearing every entry.");
+        await clearAllEntries(db, returnId);
+        note = "entries-cleared";
       } else if (url.pathname === "/admin/giveaways/reset") {
         await resetDraw(db, returnId);
         await rememberLive(db, returnId);
@@ -879,6 +883,7 @@ const ADMIN_NOTES = {
   opened: "Entries are open.",
   closed: "Entries are closed.",
   reset: "Winner cleared. You can draw again.",
+  "entries-cleared": "Every entry and winner was deleted. The drawing is empty.",
   shown: "This drawing is on the draw screen.",
   seeded: "Sample names added.",
   cleared: "Sample names removed.",
